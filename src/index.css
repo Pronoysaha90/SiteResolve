@@ -5,10 +5,10 @@
   --color-dark: #560910;
   --color-cream: #fff0dc;
   --color-line: #e9dfd8;
-  --color-ink: #2e2424;
-  --color-muted: #796c69;
-  --font-brand: "Changa One", "Google Sans", Arial, sans-serif;
-  --font-sans: "Google Sans", "Segoe UI", Arial, sans-serif;
+  --color-ink: #241b1b;
+  --color-muted: #70625f;
+  --font-brand: "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif;
 }
 
 html,
@@ -20,9 +20,12 @@ body,
 }
 
 body {
-  background: #fbf8f4;
+  background: #f6f2ec;
+  color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 button,
@@ -36,10 +39,54 @@ button {
   cursor: pointer;
 }
 
+/* Clean accessible focus — never double-outline inputs inside rounded wrappers */
 button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 3px solid #cba18b;
+a:focus-visible {
+  outline: 2px solid #c99a84;
   outline-offset: 2px;
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
+  outline: none;
+}
+
+.field {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid #dfd4cb;
+  background: #fcfaf8;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+  color: var(--color-ink);
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.field::placeholder {
+  color: #9c8f8b;
+}
+
+.field:focus {
+  border-color: rgba(121, 11, 19, 0.55);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(121, 11, 19, 0.09);
+}
+
+/* Subtle custom scrollbar for wine sidebar */
+.sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 240, 220, 0.22);
+  border-radius: 999px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 240, 220, 0.38);
 }
