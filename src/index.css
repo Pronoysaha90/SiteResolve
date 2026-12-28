@@ -1,1 +1,45 @@
 @import "tailwindcss";
+
+@theme {
+  --color-wine: #790b13;
+  --color-dark: #560910;
+  --color-cream: #fff0dc;
+  --color-line: #e9dfd8;
+  --color-ink: #2e2424;
+  --color-muted: #796c69;
+  --font-brand: "Changa One", "Google Sans", Arial, sans-serif;
+  --font-sans: "Google Sans", "Segoe UI", Arial, sans-serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  width: 100%;
+}
+
+body {
+  background: #fbf8f4;
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #cba18b;
+  outline-offset: 2px;
+}
