@@ -4,6 +4,7 @@ import { calcBudgetTotal, makeAudit, makeId, nowStamp } from "../lib/api";
 import type {
   Building,
   Invoice,
+  MediaAttachment,
   Notice,
   Organization,
   PurchaseItem,
@@ -16,6 +17,7 @@ import type {
 } from "../types";
 import { CATEGORIES } from "../types";
 import { EmptyState, Modal, StatusBadge, SvgIcon } from "./Icons";
+import { Avatar, MediaGallery, MultiMediaPicker } from "./MediaWidgets";
 
 type ApplyFn = (changes: StateChange[], message: string) => Promise<void>;
 
@@ -205,8 +207,13 @@ export function ResidentsView({ snapshot, onApply }: { snapshot: Snapshot; onApp
                   return (
                     <tr className="border-b border-[#f0e7e1] last:border-0" key={r.id}>
                       <td className="px-3 py-3">
-                        <strong className="font-bold text-ink">{r.name}</strong>
-                        <small className="block text-[11px] text-muted">{r.joinedAt ? `Joined ${r.joinedAt}` : r.id}</small>
+                        <div className="flex items-center gap-2.5">
+                          <Avatar name={r.name} size="sm" src={r.avatarUrl} />
+                          <div>
+                            <strong className="font-bold text-ink">{r.name}</strong>
+                            <small className="block text-[11px] text-muted">{r.joinedAt ? `Joined ${r.joinedAt}` : r.id}</small>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-3 py-3 font-medium">
                         {r.unit ?? "—"}
@@ -572,9 +579,12 @@ export function TechniciansView({ snapshot, onApply }: { snapshot: Snapshot; onA
             return (
               <article className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]" key={t.id}>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-[16px] font-extrabold text-ink">{t.name}</h2>
-                    <p className="mt-0.5 text-xs text-muted">{t.phone || t.email || "Staff specialist"}</p>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Avatar name={t.name} size="md" src={t.avatarUrl} />
+                    <div className="min-w-0">
+                      <h2 className="truncate text-[16px] font-extrabold text-ink">{t.name}</h2>
+                      <p className="mt-0.5 text-xs text-muted">{t.phone || t.email || "Staff specialist"}</p>
+                    </div>
                   </div>
                   <StatusBadge value={t.status ?? "Free"} />
                 </div>
@@ -1375,11 +1385,13 @@ export function BillingView({ snapshot, onApply }: { snapshot: Snapshot; onApply
   );
 }
 
-/* =========================== 8. ANNOUNCEMENTS & NOTIFICATIONS =========================== */
+/* =========================== 8. ANNOUNCEMENTS & NOTIFICATIONS (CLICKABLE POPUP + MEDIA) =========================== */
 export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply: ApplyFn }) {
   const { user, state } = snapshot;
   const canSend = ["manager", "super", "coordinator"].includes(user.role);
   const [modalOpen, setModalOpen] = useState(false);
+  const [activeNotice, setActiveNotice] = useState<Notice | null>(null);
+  const [noticeMedia, setNoticeMedia] = useState<MediaAttachment[]>([]);
 
   async function sendNotice(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1392,7 +1404,9 @@ export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply
       channel: String(form.get("channel") ?? "In-app") as Notice["channel"],
       targets: [String(form.get("target") ?? "All residents")],
       at: nowStamp(),
+      author: user.name,
       read: [],
+      media: noticeMedia,
     };
     await onApply(
       [
@@ -1402,13 +1416,24 @@ export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply
       "Announcement sent.",
     );
     setModalOpen(false);
+    setNoticeMedia([]);
+  }
+
+  function openNoticePopup(n: Notice) {
+    setActiveNotice(n);
+    if (!n.read.includes(user.profile)) {
+      void onApply(
+        [{ collection: "notices", id: n.id, value: { ...n, read: [...n.read, user.profile] } }],
+        "Marked as read.",
+      );
+    }
   }
 
   return (
     <>
       <SectionHead
-        title="Announcements & Notifications"
-        subtitle="Broadcast building notices, maintenance alerts, and updates."
+        title="Notifications & Notices"
+        subtitle="Click any notice to open full details, attached photos, and videos."
         action={
           canSend && (
             <button
@@ -1417,44 +1442,50 @@ export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply
               type="button"
             >
               <SvgIcon name="send" className="h-4 w-4" />
-              New Announcement
+              New Notice
             </button>
           )
         }
       />
 
       {!state.notices.length ? (
-        <EmptyState message="No announcements posted yet." />
+        <EmptyState message="No notices posted yet." />
       ) : (
         <div className="grid gap-3">
           {state.notices.map((n) => {
             const isRead = n.read.includes(user.profile);
+            const mediaCount = n.media?.length ?? 0;
             return (
-              <article className={`rounded-2xl border p-4 transition md:p-5 ${isRead ? "border-line bg-white" : "border-[#efd9c0] bg-[#fffaf2]"}`} key={n.id}>
+              <article
+                className={`cursor-pointer rounded-2xl border p-4 transition hover:border-wine/40 hover:shadow-md md:p-5 ${
+                  isRead ? "border-line bg-white" : "border-[#efd9c0] bg-[#fffaf2]"
+                }`}
+                key={n.id}
+                onClick={() => openNoticePopup(n)}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      {!isRead && <span className="h-2 w-2 rounded-full bg-wine" />}
+                      {!isRead && <span className="h-2.5 w-2.5 rounded-full bg-wine" />}
                       <h2 className="text-[15.5px] font-bold text-ink">{n.title}</h2>
                       <span className="rounded-full bg-[#f5efe8] px-2 py-0.5 text-[10.5px] font-bold text-wine">{n.channel ?? "In-app"}</span>
+                      {mediaCount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2 py-0.5 text-[10.5px] font-bold text-wine">
+                          <SvgIcon name="upload" className="h-3 w-3" />
+                          {mediaCount} file{mediaCount === 1 ? "" : "s"}
+                        </span>
+                      )}
                     </div>
                     <small className="mt-0.5 block text-[11px] text-muted">{n.at} · To: {n.targets.join(", ")}</small>
                   </div>
-                  <div className="flex gap-1.5">
-                    {!isRead && (
-                      <button
-                        className="rounded-lg border border-line bg-white px-2.5 py-1 text-[11px] font-bold text-wine hover:bg-cream"
-                        onClick={() =>
-                          void onApply(
-                            [{ collection: "notices", id: n.id, value: { ...n, read: [...n.read, user.profile] } }],
-                            "Marked as read.",
-                          )
-                        }
-                        type="button"
-                      >
-                        Mark read
-                      </button>
-                    )}
+                  <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      className="rounded-lg border border-line bg-white px-2.5 py-1 text-[11px] font-bold text-wine hover:bg-cream"
+                      onClick={() => openNoticePopup(n)}
+                      type="button"
+                    >
+                      Open
+                    </button>
                     {canSend && (
                       <button
                         className="rounded-lg border border-[#efd0cc] bg-white p-1.5 text-wine hover:bg-[#fae4e2]"
@@ -1464,7 +1495,7 @@ export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply
                               { collection: "notices", id: n.id, op: "delete" },
                               makeAudit(user.name, `Deleted announcement "${n.title}"`, "notice"),
                             ],
-                            "Announcement deleted.",
+                            "Notice deleted.",
                           )
                         }
                         type="button"
@@ -1474,18 +1505,48 @@ export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply
                     )}
                   </div>
                 </div>
-                <p className="mt-2.5 text-[13.5px] leading-relaxed text-ink/85">{n.body}</p>
+                <p className="mt-2 line-clamp-2 text-[13.5px] leading-relaxed text-ink/80">{n.body}</p>
               </article>
             );
           })}
         </div>
       )}
 
+      {/* FULL NOTIFICATION POPUP MODAL (with Images & Videos) */}
+      {activeNotice && (
+        <Modal maxWidth="max-w-[660px]" onClose={() => setActiveNotice(null)} title={activeNotice.title}>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span className="rounded-full bg-cream px-2.5 py-0.5 font-bold text-wine">{activeNotice.channel ?? "In-app"}</span>
+              <span>{activeNotice.at}</span>
+              <span>· To: <strong className="text-ink">{activeNotice.targets.join(", ")}</strong></span>
+              {activeNotice.author && <span>· By <strong className="text-ink">{activeNotice.author}</strong></span>}
+            </div>
+            <p className="whitespace-pre-line rounded-2xl border border-line bg-[#fcfaf8] p-4 text-[14px] leading-relaxed text-ink">
+              {activeNotice.body}
+            </p>
+            {activeNotice.media && activeNotice.media.length > 0 && (
+              <div>
+                <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
+                  Attached Media ({activeNotice.media.length})
+                </h3>
+                <MediaGallery files={activeNotice.media} />
+              </div>
+            )}
+            <div className="flex justify-end pt-2">
+              <button className="rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white" onClick={() => setActiveNotice(null)} type="button">
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {modalOpen && (
-        <Modal onClose={() => setModalOpen(false)} title="Send Announcement">
-          <form className="grid gap-3" onSubmit={(e) => void sendNotice(e)}>
+        <Modal maxWidth="max-w-[620px]" onClose={() => { setModalOpen(false); setNoticeMedia([]); }} title="Send Notice / Announcement">
+          <form className="grid gap-3.5" onSubmit={(e) => void sendNotice(e)}>
             <label className="grid gap-1 text-xs font-semibold">Title<input className="field" name="title" placeholder="e.g., Lift maintenance notice" required /></label>
-            <label className="grid gap-1 text-xs font-semibold">Message<textarea className="field min-h-[90px]" name="body" required /></label>
+            <label className="grid gap-1 text-xs font-semibold">Message<textarea className="field min-h-[96px]" name="body" required /></label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-xs font-semibold">
                 Target Audience
@@ -1504,6 +1565,12 @@ export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply
                 </select>
               </label>
             </div>
+            <MultiMediaPicker
+              files={noticeMedia}
+              kind="notice"
+              label="Attach photos / videos (optional)"
+              onChange={setNoticeMedia}
+            />
             <div className="mt-2 flex justify-end gap-2">
               <button className="rounded-xl border border-line px-4 py-2 text-xs font-bold" onClick={() => setModalOpen(false)} type="button">Cancel</button>
               <button className="rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white hover:bg-dark" type="submit">Send Now</button>
@@ -1515,30 +1582,39 @@ export function NoticesView({ snapshot, onApply }: { snapshot: Snapshot; onApply
   );
 }
 
-/* =========================== 9. HISTORY, REPORTS & AUDIT =========================== */
+/* =========================== 9. HISTORY & AUDIT LOG (ROLE-SCOPED) =========================== */
 export function ReportsView({ snapshot }: { snapshot: Snapshot }) {
-  const { state } = snapshot;
+  const { user, state } = snapshot;
   const [catFilter, setCatFilter] = useState("all");
 
-  const catCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    state.tickets.forEach((t) => map.set(t.category, (map.get(t.category) ?? 0) + 1));
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-  }, [state.tickets]);
+  // Scope Resident/Technician strictly to their own visible activity
+  const visibleTickets = useMemo(() => {
+    if (user.role === "resident") return state.tickets.filter((t) => t.resident === user.profile);
+    if (user.role === "technician") return state.tickets.filter((t) => t.tech === user.profile);
+    return state.tickets;
+  }, [state.tickets, user.profile, user.role]);
 
-  const maxCount = Math.max(1, ...catCounts.map((c) => c[1]));
-  const filteredAudit = state.audit.filter((a) => catFilter === "all" || (a.category ?? "ticket") === catFilter);
+  const allowedIds = useMemo(() => new Set(visibleTickets.map((t) => t.id)), [visibleTickets]);
+
+  const filteredAudit = state.audit.filter((a) => {
+    if (catFilter !== "all" && (a.category ?? "ticket") !== catFilter) return false;
+    if (user.role === "resident" || user.role === "technician") {
+      if (a.by === user.name) return true;
+      return Array.from(allowedIds).some((id) => a.text.includes(id));
+    }
+    return true;
+  });
 
   function exportCsv() {
-    const header = "ID,Title,Unit,Category,Priority,Status,Progress\n";
-    const rows = state.tickets
-      .map((t) => [t.id, `"${t.title.replace(/"/g, '""')}"`, t.unit, t.category, t.priority, t.status, `${t.progress}%`].join(","))
+    const header = "ID,Title,Unit,Category,Status,Progress\n";
+    const rows = visibleTickets
+      .map((t) => [t.id, `"${t.title.replace(/"/g, '""')}"`, t.unit, t.category, t.status, `${t.progress}%`].join(","))
       .join("\n");
     const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "siteresolve-tickets-report.csv";
+    a.download = "siteresolve-history.csv";
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -1546,8 +1622,8 @@ export function ReportsView({ snapshot }: { snapshot: Snapshot }) {
   return (
     <>
       <SectionHead
-        title="History, Reports & Audit Log"
-        subtitle="Category breakdown, resolution progress, and full traceable activity."
+        title="History & Audit Log"
+        subtitle="Chronological activity timeline scoped to your workspace permissions."
         action={
           <button
             className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-bold text-wine hover:bg-cream"
@@ -1560,35 +1636,14 @@ export function ReportsView({ snapshot }: { snapshot: Snapshot }) {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
-        <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
-          <h2 className="mb-3 text-[15px] font-bold text-ink">Tickets by Category</h2>
-          {!catCounts.length ? (
-            <EmptyState />
-          ) : (
-            <div className="space-y-3">
-              {catCounts.map(([cat, count]) => (
-                <div key={cat}>
-                  <div className="mb-1 flex justify-between text-xs font-semibold">
-                    <span className="text-ink">{cat}</span>
-                    <span className="text-wine">{count}</span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-[#f2e8df]">
-                    <div className="h-full rounded-full bg-wine" style={{ width: `${(count / maxCount) * 100}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-bold text-ink">Audit Timeline</h2>
+      <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[15.5px] font-bold text-ink">Activity Timeline</h2>
+          {user.role !== "resident" && (
             <div className="flex flex-wrap gap-1">
               {["all", "ticket", "resident", "purchase", "team", "platform"].map((c) => (
                 <button
-                  className={`rounded-lg px-2 py-1 text-[10.5px] font-bold capitalize ${
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize ${
                     catFilter === c ? "bg-wine text-white" : "bg-[#f5efe8] text-muted"
                   }`}
                   key={c}
@@ -1599,21 +1654,21 @@ export function ReportsView({ snapshot }: { snapshot: Snapshot }) {
                 </button>
               ))}
             </div>
-          </div>
-          {!filteredAudit.length ? (
-            <EmptyState message="No activity logs matching this filter." />
-          ) : (
-            <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
-              {filteredAudit.map((ev, i) => (
-                <article className="border-l-2 border-[#e3c9b7] py-0.5 pl-3.5" key={`${ev.id}-${i}`}>
-                  <p className="text-[13px] font-medium text-ink">{ev.text}</p>
-                  <small className="text-[11px] text-muted">{ev.by} · {ev.at}</small>
-                </article>
-              ))}
-            </div>
           )}
-        </section>
-      </div>
+        </div>
+        {!filteredAudit.length ? (
+          <EmptyState message="No activity logs yet." />
+        ) : (
+          <div className="space-y-3">
+            {filteredAudit.map((ev, i) => (
+              <article className="border-l-2 border-[#e3c9b7] py-0.5 pl-4" key={`${ev.id}-${i}`}>
+                <p className="text-[13.5px] font-medium text-ink">{ev.text}</p>
+                <small className="text-[11px] text-muted">{ev.by} · {ev.at}</small>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </>
   );
 }
