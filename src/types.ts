@@ -9,6 +9,7 @@ export type User = {
   email: string;
   organization: string;
   phone?: string;
+  avatarUrl?: string;
 };
 
 export type TicketStatus =
@@ -35,10 +36,13 @@ export type TicketUpdate = {
   internal?: boolean;
 };
 
-export type TicketMedia = {
-  id?: string;
+export type MediaAttachment = {
+  id: string;
   name: string;
-  kind?: "issue" | "before" | "after";
+  type: "image" | "video";
+  url?: string; // data URL or object URL for live preview
+  kind?: "issue" | "before" | "after" | "notice";
+  size?: number;
 };
 
 export type AiTriageSuggestion = {
@@ -72,7 +76,7 @@ export type Ticket = {
   rating?: number;
   ratingNote?: string;
   updates: TicketUpdate[];
-  files: TicketMedia[];
+  files: MediaAttachment[];
 };
 
 export type Resident = {
@@ -87,6 +91,7 @@ export type Resident = {
   idDoc?: string;
   agreementDoc?: string;
   joinedAt?: string;
+  avatarUrl?: string;
 };
 
 export type Technician = {
@@ -94,12 +99,13 @@ export type Technician = {
   name: string;
   email?: string;
   phone?: string;
-  unit?: string; // specialty summary for table compatibility
+  unit?: string;
   skills?: string[];
   status?: "Free" | "Busy" | "Off duty" | "Available" | "Inactive" | string;
   rating?: number;
   completedJobs?: number;
   buildingExp?: string[];
+  avatarUrl?: string;
 };
 
 export type PurchaseItem = {
@@ -130,6 +136,8 @@ export type Notice = {
   channel?: "In-app" | "SMS" | "Both";
   targets: string[];
   read: string[];
+  author?: string;
+  media?: MediaAttachment[];
 };
 
 export type Building = {
@@ -173,6 +181,7 @@ export type AuditLog = {
   at: string;
   by: string;
   text: string;
+  ticketId?: string;
   category?: "ticket" | "resident" | "building" | "purchase" | "team" | "platform" | "notice";
 };
 
@@ -210,6 +219,7 @@ export type PageKey =
   | "buildings"
   | "purchases"
   | "alerts"
+  | "analytics"
   | "history"
   | "technicians"
   | "verification"
@@ -247,4 +257,5 @@ export const PREFERRED_SLOTS = [
   "Afternoon (12 PM – 4 PM)",
   "Evening (4 PM – 8 PM)",
   "Anytime",
+  "Custom date & time",
 ] as const;

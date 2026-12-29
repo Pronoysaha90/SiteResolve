@@ -116,7 +116,7 @@ export function StatusBadge({ value }: { value: string }) {
 export function PriorityBadge({ value }: { value: string }) {
   if (value === "Pending AI triage") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-[#f0ecff] px-2.5 py-1 text-[10.5px] font-bold text-[#5a3bb8]">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#f0ecff] px-2.5 py-1 text-[10.5px] font-bold text-[#5a3bb8]">
         <SvgIcon name="sparkles" className="h-3 w-3" />
         AI Pending
       </span>

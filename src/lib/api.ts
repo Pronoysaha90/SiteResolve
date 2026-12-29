@@ -124,3 +124,64 @@ export function getInitials(name: string) {
 export function calcBudgetTotal(items: { qty: number; price: number }[], labor?: number) {
   return items.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.price || 0), 0) + Number(labor ?? 0);
 }
+
+/**
+ * Converts selected image/video files into previewable MediaAttachment items.
+ * Images up to 2.5MB use base64 data URLs so they survive reloads cleanly;
+ * larger videos use object URLs for smooth local playback without bloating JSON payloads.
+ */
+export async function filesToMediaAttachments(
+  fileList: FileList | File[],
+  kind: "issue" | "before" | "after" | "notice" = "issue",
+): Promise<{ id: string; name: string; type: "image" | "video"; url: string; kind: "issue" | "before" | "after" | "notice"; size: number }[]> {
+  const files = Array.from(fileList);
+  const results = await Promise.all(
+    files.map(
+      (file) =>
+        new Promise<{ id: string; name: string; type: "image" | "video"; url: string; kind: "issue" | "before" | "after" | "notice"; size: number }>((resolve) => {
+          const isVideo = file.type.startsWith("video/");
+          const id = makeId("MED");
+          if (!isVideo && file.size <= 2_500_000) {
+            const reader = new FileReader();
+            reader.onload = () => {
+              resolve({
+                id,
+                name: file.name,
+                type: "image",
+                url: typeof reader.result === "string" ? reader.result : URL.createObjectURL(file),
+                kind,
+                size: file.size,
+              });
+            };
+            reader.onerror = () => {
+              resolve({ id, name: file.name, type: "image", url: URL.createObjectURL(file), kind, size: file.size });
+            };
+            reader.readAsDataURL(file);
+          } else {
+            resolve({
+              id,
+              name: file.name,
+              type: isVideo ? "video" : "image",
+              url: URL.createObjectURL(file),
+              kind,
+              size: file.size,
+            });
+          }
+        }),
+    ),
+  );
+  return results;
+}
+
+export async function fileToAvatarDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Could not read image"));
+    };
+    reader.onerror = () => reject(new Error("Could not read image"));
+    reader.readAsDataURL(file);
+  });
+}
+

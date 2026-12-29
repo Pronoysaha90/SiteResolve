@@ -43,7 +43,7 @@ const demoState: Record<string, AnyRecord[]> = {
         { at: '28 Dec 2026, 09:30', by: 'Property Manager', role: 'manager', text: 'Reviewed and forwarded to Service Hub.', internal: true },
         { at: '28 Dec 2026, 10:30', by: 'Rahim Hasan', role: 'technician', text: 'Leak inspection started. P-trap gasket needs replacement.' },
       ],
-      files: [{ name: 'sink-leak-before.jpg', kind: 'before' }],
+      files: [{ id: 'MED-1', name: 'sink-leak-before.jpg', type: 'image', kind: 'before' }],
     },
     {
       id: 'SR-1002',
@@ -64,7 +64,7 @@ const demoState: Record<string, AnyRecord[]> = {
       updates: [
         { at: '28 Dec 2026, 14:10', by: 'Tanvir Ahmed', role: 'resident', text: 'Submitted urgent switchboard spark report.' },
       ],
-      files: [{ name: 'switchboard.jpg', kind: 'issue' }],
+      files: [{ id: 'MED-2', name: 'switchboard.jpg', type: 'image', kind: 'issue' }],
     },
     {
       id: 'SR-1003',
@@ -92,7 +92,7 @@ const demoState: Record<string, AnyRecord[]> = {
         { at: '27 Dec 2026, 16:40', by: 'Nadia Rahman', role: 'resident', text: 'AC cooling issue reported.' },
         { at: '28 Dec 2026, 11:00', by: 'Kamal Hossain', role: 'technician', text: 'Cleaned filter coil and refilled R32 gas. Ready for verification.' },
       ],
-      files: [{ name: 'ac-filter-after.jpg', kind: 'after' }],
+      files: [{ id: 'MED-3', name: 'ac-filter-after.jpg', type: 'image', kind: 'after' }],
     },
     {
       id: 'SR-1004',
@@ -165,7 +165,9 @@ const demoState: Record<string, AnyRecord[]> = {
       at: '28 Dec 2026, 08:30',
       channel: 'Both',
       targets: ['All residents'],
+      author: 'Property Manager',
       read: ['resident-1'],
+      media: [],
     },
   ],
   buildings: [

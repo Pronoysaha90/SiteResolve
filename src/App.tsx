@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import logoImg from "./assets/img/logo.png";
+import { AnalyticsView } from "./components/AnalyticsView";
 import { EmptyState, Modal, PriorityBadge, StatusBadge, SvgIcon } from "./components/Icons";
 import type { IconName } from "./components/Icons";
 import { Login } from "./components/Login";
@@ -15,18 +16,18 @@ import {
   ResidentsView,
   TechniciansView,
 } from "./components/ManagementViews";
+import { Avatar, MediaGallery, MultiMediaPicker } from "./components/MediaWidgets";
 import { TicketDrawer } from "./components/TicketDrawer";
 import {
   api,
   calcBudgetTotal,
   detectUrgentKeywords,
-  getInitials,
+  fileToAvatarDataUrl,
   makeAudit,
-  makeId,
   mutateState,
   nowStamp,
 } from "./lib/api";
-import type { PageKey, Role, Snapshot, StateChange, Ticket, WorkspaceState } from "./types";
+import type { MediaAttachment, Notice, PageKey, Role, Snapshot, StateChange, Ticket, WorkspaceState } from "./types";
 import { CATEGORIES, PREFERRED_SLOTS, roleNames } from "./types";
 
 type NavItem = { key: PageKey; label: string; icon: IconName };
@@ -38,17 +39,19 @@ const navigation: Record<Role, NavGroup[]> = {
       label: "Operations",
       items: [
         { key: "dashboard", label: "Overview", icon: "overview" },
-        { key: "tickets", label: "Maintenance requests", icon: "tickets" },
-        { key: "residents", label: "Residents & approvals", icon: "users" },
-        { key: "buildings", label: "Buildings & units", icon: "building" },
-        { key: "purchases", label: "Cost approvals", icon: "wallet" },
+        { key: "tickets", label: "Requests", icon: "tickets" },
+        { key: "residents", label: "Residents", icon: "users" },
+        { key: "buildings", label: "Buildings", icon: "building" },
+        { key: "purchases", label: "Expenses", icon: "wallet" },
+        { key: "analytics", label: "Analytics", icon: "layers" },
       ],
     },
     {
-      label: "Communication",
+      label: "Account",
       items: [
-        { key: "alerts", label: "Announcements & SMS", icon: "bell" },
-        { key: "history", label: "History & reports", icon: "history" },
+        { key: "alerts", label: "Notices", icon: "bell" },
+        { key: "history", label: "History", icon: "history" },
+        { key: "profile", label: "My Profile", icon: "users" },
       ],
     },
   ],
@@ -56,57 +59,61 @@ const navigation: Record<Role, NavGroup[]> = {
     {
       label: "Service Hub",
       items: [
-        { key: "dashboard", label: "Service overview", icon: "overview" },
-        { key: "tickets", label: "Dispatch & queue", icon: "tickets" },
-        { key: "technicians", label: "Technician board", icon: "users" },
-        { key: "verification", label: "Quality verification", icon: "check" },
-        { key: "purchases", label: "Budget review", icon: "wallet" },
-        { key: "schedule", label: "Team schedule", icon: "calendar" },
+        { key: "dashboard", label: "Overview", icon: "overview" },
+        { key: "tickets", label: "Dispatch", icon: "tickets" },
+        { key: "technicians", label: "Team Board", icon: "users" },
+        { key: "verification", label: "Verification", icon: "check" },
+        { key: "purchases", label: "Budgets", icon: "wallet" },
+        { key: "schedule", label: "Schedule", icon: "calendar" },
+        { key: "analytics", label: "Analytics", icon: "layers" },
       ],
     },
     {
-      label: "Records",
+      label: "Account",
       items: [
-        { key: "alerts", label: "Notifications", icon: "bell" },
-        { key: "history", label: "History & reports", icon: "history" },
+        { key: "alerts", label: "Notices", icon: "bell" },
+        { key: "history", label: "History", icon: "history" },
+        { key: "profile", label: "My Profile", icon: "users" },
       ],
     },
   ],
   technician: [
     {
-      label: "My work",
+      label: "My Work",
       items: [
-        { key: "dashboard", label: "My overview", icon: "overview" },
-        { key: "tickets", label: "My assignments", icon: "tickets" },
-        { key: "schedule", label: "My schedule", icon: "calendar" },
-        { key: "purchases", label: "Purchase memos", icon: "wallet" },
+        { key: "dashboard", label: "Overview", icon: "overview" },
+        { key: "tickets", label: "Assignments", icon: "tickets" },
+        { key: "schedule", label: "Schedule", icon: "calendar" },
+        { key: "purchases", label: "Memos", icon: "wallet" },
+        { key: "analytics", label: "Analytics", icon: "layers" },
       ],
     },
     {
       label: "Account",
       items: [
-        { key: "alerts", label: "Notifications", icon: "bell" },
-        { key: "history", label: "Work history", icon: "history" },
-        { key: "profile", label: "My profile", icon: "users" },
+        { key: "alerts", label: "Notices", icon: "bell" },
+        { key: "history", label: "History", icon: "history" },
+        { key: "profile", label: "My Profile", icon: "users" },
       ],
     },
   ],
   resident: [
     {
-      label: "My home",
+      label: "My Home",
       items: [
-        { key: "dashboard", label: "Home overview", icon: "overview" },
-        { key: "tickets", label: "My requests", icon: "tickets" },
+        { key: "dashboard", label: "Overview", icon: "overview" },
+        { key: "tickets", label: "My Requests", icon: "tickets" },
         { key: "technicians", label: "Specialists", icon: "users" },
-        { key: "purchases", label: "Approvals & costs", icon: "wallet" },
+        { key: "purchases", label: "Expenses", icon: "wallet" },
+        { key: "analytics", label: "Analytics", icon: "layers" },
       ],
     },
     {
       label: "Account",
       items: [
-        { key: "alerts", label: "Announcements", icon: "bell" },
-        { key: "history", label: "Service history", icon: "history" },
-        { key: "profile", label: "My profile", icon: "users" },
+        { key: "alerts", label: "Notices", icon: "bell" },
+        { key: "history", label: "History", icon: "history" },
+        { key: "profile", label: "My Profile", icon: "users" },
       ],
     },
   ],
@@ -114,17 +121,21 @@ const navigation: Record<Role, NavGroup[]> = {
     {
       label: "Platform",
       items: [
-        { key: "dashboard", label: "Platform overview", icon: "overview" },
+        { key: "dashboard", label: "Overview", icon: "overview" },
         { key: "organizations", label: "Organizations", icon: "building" },
-        { key: "buildings", label: "Buildings & units", icon: "layers" },
-        { key: "plans", label: "Subscription plans", icon: "layers" },
-        { key: "billing", label: "Billing & invoices", icon: "wallet" },
-        { key: "history", label: "History & audit", icon: "history" },
+        { key: "buildings", label: "Buildings", icon: "layers" },
+        { key: "plans", label: "Plans", icon: "layers" },
+        { key: "billing", label: "Billing", icon: "wallet" },
+        { key: "analytics", label: "Analytics", icon: "overview" },
       ],
     },
     {
       label: "Account",
-      items: [{ key: "alerts", label: "Notifications", icon: "bell" }],
+      items: [
+        { key: "alerts", label: "Notices", icon: "bell" },
+        { key: "history", label: "History", icon: "history" },
+        { key: "profile", label: "My Profile", icon: "users" },
+      ],
     },
   ],
 };
@@ -133,6 +144,24 @@ const emptyState: WorkspaceState = {
   tickets: [], residents: [], techs: [], budgets: [], notices: [], buildings: [],
   orgs: [], plans: [], invoices: [], platformNotices: [], audit: [],
 };
+
+const AVATAR_STORE_KEY = "siteresolve_avatars_v1";
+
+function loadAvatarMap(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(AVATAR_STORE_KEY) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function saveAvatarMap(map: Record<string, string>) {
+  try {
+    localStorage.setItem(AVATAR_STORE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -146,19 +175,27 @@ function App() {
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [purchaseTicketId, setPurchaseTicketId] = useState<string | undefined>(undefined);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [popupNotice, setPopupNotice] = useState<Notice | null>(null);
+  const [avatarMap, setAvatarMap] = useState<Record<string, string>>(() => loadAvatarMap());
+
+  // New request modal state
   const [draftTitle, setDraftTitle] = useState("");
   const [draftDesc, setDraftDesc] = useState("");
-  const [draftFile, setDraftFile] = useState("");
+  const [draftMedia, setDraftMedia] = useState<MediaAttachment[]>([]);
+  const [slotChoice, setSlotChoice] = useState<string>(PREFERRED_SLOTS[0]);
+  const [customDate, setCustomDate] = useState("");
+  const [customTimeFrom, setCustomTimeFrom] = useState("10:00");
+  const [customTimeTo, setCustomTimeTo] = useState("12:00");
+
   const [toast, setToast] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
+  const showToast = useCallback((msg: string) => setToast(msg), []);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 3500);
+    const timer = window.setTimeout(() => setToast(""), 3200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -223,6 +260,8 @@ function App() {
   const data = snapshot?.state ?? emptyState;
   const user = snapshot?.user;
   const role: Role = user?.role ?? "resident";
+  const canSeePriority = role === "manager" || role === "coordinator" || role === "super";
+  const currentAvatar = user ? avatarMap[user.id] : undefined;
 
   const scopedTickets = useMemo(() => {
     if (!user) return [];
@@ -236,7 +275,7 @@ function App() {
       scopedTickets.filter((ticket) => {
         if (statusFilter !== "All" && ticket.status !== statusFilter) return false;
         if (!search.trim()) return true;
-        return `${ticket.id} ${ticket.title} ${ticket.unit} ${ticket.status} ${ticket.category} ${ticket.priority}`
+        return `${ticket.id} ${ticket.title} ${ticket.unit} ${ticket.status} ${ticket.category}`
           .toLowerCase()
           .includes(search.trim().toLowerCase());
       }),
@@ -250,12 +289,59 @@ function App() {
 
   const safetyHint = useMemo(() => detectUrgentKeywords(draftTitle, draftDesc), [draftTitle, draftDesc]);
 
+  async function handleAvatarUpload(file: File | undefined) {
+    if (!file || !user) return;
+    try {
+      const dataUrl = await fileToAvatarDataUrl(file);
+      const nextMap = { ...avatarMap, [user.id]: dataUrl };
+      setAvatarMap(nextMap);
+      saveAvatarMap(nextMap);
+
+      // Sync avatar to resident or technician record so lists display it immediately
+      if (role === "resident") {
+        const res = data.residents.find((r) => r.id === user.profile);
+        if (res) {
+          await applyChanges([{ collection: "residents", id: res.id, value: { ...res, avatarUrl: dataUrl } }], "Profile photo updated.");
+          return;
+        }
+      }
+      if (role === "technician") {
+        const tech = data.techs.find((t) => t.id === user.profile);
+        if (tech) {
+          await applyChanges([{ collection: "techs", id: tech.id, value: { ...tech, avatarUrl: dataUrl } }], "Profile photo updated.");
+          return;
+        }
+      }
+      showToast("Profile photo updated.");
+    } catch {
+      showToast("Could not load selected image.");
+    }
+  }
+
+  function removeAvatar() {
+    if (!user) return;
+    const nextMap = { ...avatarMap };
+    delete nextMap[user.id];
+    setAvatarMap(nextMap);
+    saveAvatarMap(nextMap);
+    if (role === "resident") {
+      const res = data.residents.find((r) => r.id === user.profile);
+      if (res) void applyChanges([{ collection: "residents", id: res.id, value: { ...res, avatarUrl: undefined } }], "Profile photo removed.");
+    } else if (role === "technician") {
+      const tech = data.techs.find((t) => t.id === user.profile);
+      if (tech) void applyChanges([{ collection: "techs", id: tech.id, value: { ...tech, avatarUrl: undefined } }], "Profile photo removed.");
+    } else {
+      showToast("Profile photo removed.");
+    }
+  }
+
   async function signOut() {
     try {
       await api("logout", "POST", {});
       setSnapshot(null);
       setPage("dashboard");
       setActiveTicketId(null);
+      setBellOpen(false);
       window.history.replaceState(null, "", "/");
     } catch (caught) {
       showToast(caught instanceof Error ? caught.message : "Unable to sign out");
@@ -268,7 +354,6 @@ function App() {
         <div>
           <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[#e9dfd8] border-t-wine" />
           <h1 className="text-lg font-bold text-ink">Loading workspace…</h1>
-          <p className="mt-1 text-sm text-muted">Connecting to your SiteResolve account.</p>
         </div>
       </div>
     );
@@ -299,16 +384,34 @@ function App() {
   const closedCount = scopedTickets.filter((t) => t.status === "Closed").length;
   const pendingResidents = data.residents.filter((r) => r.status === "Pending").length;
   const pendingBudgets = data.budgets.filter((b) => !b.paid && !["Declined", "Rejected"].includes(b.status)).length;
-  const paidTotal = data.budgets
-    .filter((b) => b.paid)
-    .reduce((sum, b) => sum + calcBudgetTotal(b.items, b.labor), 0);
-  const hasUnread = data.notices.some((notice) => !notice.read.includes(user.profile));
+  const paidTotal = data.budgets.filter((b) => b.paid).reduce((sum, b) => sum + calcBudgetTotal(b.items, b.labor), 0);
+  const unreadNotices = data.notices.filter((notice) => !notice.read.includes(user.profile));
 
-  function navigate(to: string) {
-    setPage(to as PageKey);
+  function navigate(to: PageKey, presetStatus = "All") {
+    setPage(to);
     setMobileOpen(false);
+    setBellOpen(false);
     setSearch("");
-    setStatusFilter("All");
+    setStatusFilter(presetStatus);
+  }
+
+  function openNoticeFromBell(n: Notice) {
+    setBellOpen(false);
+    setPopupNotice(n);
+    if (!n.read.includes(user!.profile)) {
+      void applyChanges([{ collection: "notices", id: n.id, value: { ...n, read: [...n.read, user!.profile] } }], "Marked as read.");
+    }
+  }
+
+  function resetRequestModal() {
+    setNewRequestOpen(false);
+    setDraftTitle("");
+    setDraftDesc("");
+    setDraftMedia([]);
+    setSlotChoice(PREFERRED_SLOTS[0]);
+    setCustomDate("");
+    setCustomTimeFrom("10:00");
+    setCustomTimeTo("12:00");
   }
 
   async function createRequest(event: FormEvent<HTMLFormElement>) {
@@ -320,12 +423,15 @@ function App() {
         ? data.residents.find((item) => item.id === user.profile)
         : data.residents.find((item) => item.id === String(form.get("resident")));
     const buildingId = String(form.get("buildingId") ?? resident?.buildingId ?? data.buildings[0]?.id ?? "");
-    const title = String(form.get("title") ?? "").trim();
-    const description = String(form.get("description") ?? "").trim();
+    const title = draftTitle.trim();
+    const description = draftDesc.trim();
     const safety = detectUrgentKeywords(title, description);
 
-    // IMPORTANT: Customer / Resident NEVER sets priority manually.
-    // Priority defaults to "Pending AI triage" until AI Agent or Staff triages it.
+    const preferredValue =
+      slotChoice === "Custom date & time"
+        ? `${customDate || "Flexible date"} · ${customTimeFrom} – ${customTimeTo}`
+        : slotChoice;
+
     const request: Ticket = {
       id: `SR-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(10 + Math.random() * 89)}`,
       buildingId,
@@ -337,7 +443,7 @@ function App() {
       priority: "Pending AI triage",
       status: "Submitted",
       tech: "",
-      preferred: String(form.get("preferred") ?? PREFERRED_SLOTS[0]),
+      preferred: preferredValue,
       entryPermission: Boolean(form.get("entryPermission")),
       progress: 0,
       createdAt: nowStamp(),
@@ -348,11 +454,11 @@ function App() {
           by: user.name,
           role,
           text: safety.isUrgent
-            ? `Request submitted (keyword safety alert: "${safety.matched}"). Awaiting immediate review.`
-            : "Request submitted. Awaiting AI triage & manager review.",
+            ? `Request submitted (${draftMedia.length} file(s)). Flagged for immediate attention.`
+            : `Request submitted${draftMedia.length ? ` with ${draftMedia.length} attachment(s)` : ""}.`,
         },
       ],
-      files: draftFile ? [{ id: makeId("MED"), name: draftFile, kind: "issue" }] : [],
+      files: draftMedia,
     };
 
     await applyChanges(
@@ -360,12 +466,9 @@ function App() {
         { collection: "tickets", id: request.id, value: request },
         makeAudit(user.name, `Created ticket ${request.id}: ${request.title}`, "ticket"),
       ],
-      safety.isUrgent ? "Urgent safety keyword flagged — ticket submitted!" : "Request submitted.",
+      "Request submitted successfully.",
     );
-    setNewRequestOpen(false);
-    setDraftTitle("");
-    setDraftDesc("");
-    setDraftFile("");
+    resetRequestModal();
     setPage("tickets");
     setActiveTicketId(request.id);
   }
@@ -381,6 +484,21 @@ function App() {
     setActiveTicketId(null);
   }
 
+  const kpiCards: { label: string; value: string; note: string; icon: IconName; onClick: () => void }[] =
+    role === "super"
+      ? [
+          { label: "Organizations", value: String(data.orgs.length), note: `${data.orgs.filter((o) => o.status === "Active").length} active`, icon: "building", onClick: () => navigate("organizations") },
+          { label: "Buildings", value: String(data.buildings.length), note: "Manage codes", icon: "layers", onClick: () => navigate("buildings") },
+          { label: "Open requests", value: String(openCount), note: "View all active", icon: "tickets", onClick: () => navigate("tickets") },
+          { label: "Active plans", value: String(data.plans.length), note: "Manage pricing", icon: "wallet", onClick: () => navigate("plans") },
+        ]
+      : [
+          { label: "Open requests", value: String(openCount), note: "View active", icon: "tickets", onClick: () => navigate("tickets", "All") },
+          { label: "Closed repairs", value: String(closedCount), note: "View closed", icon: "check", onClick: () => navigate("tickets", "Closed") },
+          { label: "Pending memos", value: String(pendingBudgets), note: "Open expenses", icon: "clock", onClick: () => navigate("purchases") },
+          { label: "Paid expenses", value: `৳${paidTotal.toLocaleString("en-BD")}`, note: "View history", icon: "wallet", onClick: () => navigate("purchases") },
+        ];
+
   return (
     <div className="min-h-screen bg-[#f6f2ec] text-ink">
       {mobileOpen && (
@@ -392,19 +510,14 @@ function App() {
         />
       )}
 
-      {/* SIDEBAR — bigger logo, NO "PLATFORM ADMINISTRATION" subtitle, bold eye-catching tabs */}
+      {/* SIDEBAR — clean short labels (ZERO truncation!), big crisp logo */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[min(288px,86vw)] flex-col overflow-hidden bg-gradient-to-b from-[#7f0d15] via-[#680810] to-[#3f0409] px-4 pb-4 pt-6 text-white shadow-[8px_0_32px_rgba(45,4,8,0.22)] transition-transform duration-200 md:w-[270px] md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-[min(276px,84vw)] flex-col overflow-hidden bg-gradient-to-b from-[#7f0d15] via-[#680810] to-[#3f0409] px-4 pb-4 pt-6 text-white shadow-[8px_0_32px_rgba(45,4,8,0.22)] transition-transform duration-200 md:w-[258px] md:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Clean Big Logo Only */}
         <div className="mb-6 flex items-center justify-between border-b border-white/15 px-1 pb-5">
-          <img
-            alt="SiteResolve"
-            className="h-12 w-auto max-w-[215px] object-contain md:h-[52px]"
-            src={logoImg}
-          />
+          <img alt="SiteResolve" className="h-12 w-auto max-w-[210px] object-contain md:h-[52px]" src={logoImg} />
           <button
             aria-label="Close menu"
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/20 text-cream hover:bg-white/10 md:hidden"
@@ -415,14 +528,13 @@ function App() {
           </button>
         </div>
 
-        {/* Navigation Groups */}
         <nav className="sidebar-scroll min-h-0 flex-1 space-y-5 overflow-y-auto pr-0.5">
           {nav.map((group) => (
             <div key={group.label}>
-              <div className="mb-2.5 px-3 text-[11px] font-bold uppercase tracking-[0.13em] text-[#f5cabd]/80">
+              <div className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.13em] text-[#f5cabd]/80">
                 {group.label}
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 {group.items.map((item) => {
                   const active = page === item.key;
                   const badge =
@@ -430,12 +542,12 @@ function App() {
                       ? openCount
                       : item.key === "residents" && pendingResidents > 0
                         ? pendingResidents
-                        : item.key === "alerts" && hasUnread
-                          ? "!"
+                        : item.key === "alerts" && unreadNotices.length > 0
+                          ? unreadNotices.length
                           : null;
                   return (
                     <button
-                      className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13.5px] leading-snug tracking-[0.01em] transition-all duration-150 ${
+                      className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13.5px] leading-snug transition-all duration-150 ${
                         active
                           ? "bg-cream font-bold text-wine shadow-[0_8px_22px_rgba(25,2,5,0.28)]"
                           : "font-semibold text-[#fcebe6]/92 hover:translate-x-0.5 hover:bg-white/[0.12] hover:text-white"
@@ -444,28 +556,17 @@ function App() {
                       onClick={() => navigate(item.key)}
                       type="button"
                     >
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-wine"
-                        />
-                      )}
+                      {active && <span aria-hidden="true" className="absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-wine" />}
                       <span
                         className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors ${
-                          active
-                            ? "bg-wine/12 text-wine"
-                            : "bg-white/[0.08] text-[#ffe0d4] group-hover:bg-white/[0.16] group-hover:text-white"
+                          active ? "bg-wine/12 text-wine" : "bg-white/[0.08] text-[#ffe0d4] group-hover:bg-white/[0.16]"
                         }`}
                       >
-                        <SvgIcon name={item.icon} className="h-[18px] w-[18px]" />
+                        <SvgIcon name={item.icon} className="h-[17px] w-[17px]" />
                       </span>
-                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      <span className="flex-1 whitespace-nowrap">{item.label}</span>
                       {badge !== null && (
-                        <span
-                          className={`grid min-w-[22px] shrink-0 place-items-center rounded-full px-1.5 py-0.5 text-[11px] font-extrabold ${
-                            active ? "bg-wine text-white" : "bg-cream/20 text-cream"
-                          }`}
-                        >
+                        <span className={`grid min-w-[22px] shrink-0 place-items-center rounded-full px-1.5 py-0.5 text-[11px] font-extrabold ${active ? "bg-wine text-white" : "bg-cream/20 text-cream"}`}>
                           {badge}
                         </span>
                       )}
@@ -477,43 +578,32 @@ function App() {
           ))}
         </nav>
 
-        {/* Bottom User Card */}
         <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/[0.09] p-2.5 backdrop-blur-sm">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-cream text-[12px] font-extrabold text-wine">
-              {getInitials(user.name)}
-            </span>
+          <button
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            onClick={() => navigate("profile")}
+            type="button"
+          >
+            <Avatar name={user.name} size="sm" src={currentAvatar} tone="cream" />
             <div className="min-w-0">
-              <strong className="block truncate text-[12.5px] font-bold text-white">{user.name}</strong>
-              <small className="block truncate text-[11px] font-medium text-[#f2c9bc]">{roleNames[role]}</small>
+              <strong className="block truncate text-[12px] font-bold text-white">{user.name}</strong>
+              <small className="block truncate text-[10.5px] font-medium text-[#f2c9bc]">{roleNames[role]}</small>
             </div>
-          </div>
-          <div className="flex shrink-0 gap-1">
-            <button
-              aria-label="Settings"
-              className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 text-cream transition hover:bg-white/15"
-              onClick={() => navigate("settings")}
-              title="Settings"
-              type="button"
-            >
-              <SvgIcon name="settings" className="h-4 w-4" />
-            </button>
-            <button
-              aria-label="Sign out"
-              className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 text-cream transition hover:bg-white/15"
-              onClick={() => void signOut()}
-              title="Sign out"
-              type="button"
-            >
-              <SvgIcon name="logout" className="h-4 w-4" />
-            </button>
-          </div>
+          </button>
+          <button
+            aria-label="Sign out"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/15 text-cream transition hover:bg-white/15"
+            onClick={() => void signOut()}
+            title="Sign out"
+            type="button"
+          >
+            <SvgIcon name="logout" className="h-4 w-4" />
+          </button>
         </div>
       </aside>
 
-      {/* MAIN CONTENT */}
-      <main className="min-h-screen md:ml-[270px]">
-        {/* Top Bar */}
+      {/* MAIN */}
+      <main className="min-h-screen md:ml-[258px]">
         <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur-md">
           <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-2.5 md:px-[28px]">
             <div className="flex min-w-0 items-center gap-3">
@@ -535,8 +625,8 @@ function App() {
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2.5">
-              <label className="hidden h-10 w-[220px] items-center gap-2 rounded-xl border border-line bg-[#faf7f3] px-3 transition focus-within:border-wine/50 focus-within:bg-white focus-within:ring-3 focus-within:ring-wine/[0.08] md:flex lg:w-[270px]">
+            <div className="relative flex shrink-0 items-center gap-2.5">
+              <label className="hidden h-10 w-[210px] items-center gap-2 rounded-xl border border-line bg-[#faf7f3] px-3 transition focus-within:border-wine/50 focus-within:bg-white focus-within:ring-3 focus-within:ring-wine/[0.08] md:flex lg:w-[260px]">
                 <SvgIcon name="search" className="h-4 w-4 text-muted" />
                 <input
                   aria-label="Search requests"
@@ -552,26 +642,69 @@ function App() {
                 <kbd className="rounded-md border border-[#e3d8cf] bg-white px-1.5 py-0.5 text-[10px] font-bold text-muted">/</kbd>
               </label>
 
-              <button
-                aria-label="Notifications"
-                className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-white text-ink transition hover:border-wine/30 hover:bg-[#faf6f1] hover:text-wine"
-                onClick={() => navigate("alerts")}
-                type="button"
-              >
-                <SvgIcon name="bell" className="h-[18px] w-[18px]" />
-                {hasUnread && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-wine ring-2 ring-white" />}
-              </button>
+              {/* Notification Bell Dropdown */}
+              <div className="relative">
+                <button
+                  aria-label="Notifications"
+                  className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-white text-ink transition hover:border-wine/30 hover:bg-[#faf6f1] hover:text-wine"
+                  onClick={() => setBellOpen((prev) => !prev)}
+                  type="button"
+                >
+                  <SvgIcon name="bell" className="h-[18px] w-[18px]" />
+                  {unreadNotices.length > 0 && (
+                    <span className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-wine px-1 text-[10px] font-extrabold text-white ring-2 ring-white">
+                      {unreadNotices.length}
+                    </span>
+                  )}
+                </button>
+
+                {bellOpen && (
+                  <>
+                    <button aria-label="Close notifications" className="fixed inset-0 z-40 cursor-default" onClick={() => setBellOpen(false)} type="button" />
+                    <div className="absolute right-0 top-12 z-50 w-[min(340px,88vw)] overflow-hidden rounded-2xl border border-line bg-white shadow-2xl">
+                      <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                        <strong className="text-sm font-extrabold text-ink">Notifications</strong>
+                        <button className="text-xs font-bold text-wine hover:underline" onClick={() => navigate("alerts")} type="button">
+                          View all
+                        </button>
+                      </div>
+                      <div className="max-h-[300px] divide-y divide-[#f2ebe4] overflow-y-auto">
+                        {!data.notices.length ? (
+                          <p className="p-4 text-center text-xs text-muted">No notifications yet.</p>
+                        ) : (
+                          data.notices.slice(0, 5).map((n) => {
+                            const unread = !n.read.includes(user.profile);
+                            return (
+                              <button
+                                className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-[#fcf8f3] ${unread ? "bg-[#fffaf2]" : ""}`}
+                                key={n.id}
+                                onClick={() => openNoticeFromBell(n)}
+                                type="button"
+                              >
+                                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${unread ? "bg-wine" : "bg-transparent"}`} />
+                                <span className="min-w-0 flex-1">
+                                  <strong className="block truncate text-[13px] font-bold text-ink">{n.title}</strong>
+                                  <span className="mt-0.5 line-clamp-1 block text-xs text-muted">{n.body}</span>
+                                  <small className="mt-1 block text-[10.5px] text-muted">{n.at}</small>
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
 
               <span aria-hidden="true" className="hidden h-6 w-px bg-line sm:block" />
 
               <button
                 className="flex items-center gap-2.5 rounded-xl border border-line bg-[#fcfaf8] py-1.5 pl-1.5 pr-3 text-left transition hover:border-wine/30 hover:bg-white"
-                onClick={() => navigate("settings")}
+                onClick={() => navigate("profile")}
                 type="button"
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-wine text-[11px] font-extrabold text-cream">
-                  {getInitials(user.name)}
-                </span>
+                <Avatar name={user.name} size="sm" src={currentAvatar} />
                 <span className="hidden min-w-0 sm:block">
                   <strong className="block max-w-[130px] truncate text-[12.5px] font-bold leading-tight text-ink">{user.name}</strong>
                   <span className="mt-0.5 inline-flex items-center rounded-md bg-cream px-1.5 py-[1px] text-[10px] font-bold text-wine">
@@ -599,25 +732,24 @@ function App() {
           </div>
         </header>
 
-        {/* Page Body */}
-        <div className="mx-auto max-w-[1540px] px-4 pb-24 pt-5 md:px-[30px] md:pt-[26px]">
+        <div className="mx-auto max-w-[1480px] px-4 pb-28 pt-6 md:px-[30px]">
           {page === "dashboard" && (
             <>
-              <div className="mb-4 flex flex-wrap items-end justify-between gap-3.5">
+              <div className="mb-5 flex flex-wrap items-end justify-between gap-3.5">
                 <div>
                   <h1 className="text-[24px] font-extrabold leading-tight tracking-tight md:text-[28px]">
                     Good to see you, {user.name.split(" ")[0]}.
                   </h1>
                   <p className="mt-1 text-[13px] text-muted">
                     {role === "manager"
-                      ? "Approve signups, triage incoming issues, and track building maintenance."
+                      ? "Approve signups, oversee requests, and track building costs."
                       : role === "coordinator"
-                        ? "Dispatch technicians using AI-ready scoring and verify completed work."
+                        ? "Dispatch specialists and verify completed work."
                         : role === "technician"
-                          ? "Manage your assigned jobs, post progress updates, and submit memos."
+                          ? "Manage your assignments, progress updates, and memos."
                           : role === "resident"
-                            ? "Submit issues, track repairs live, and confirm when resolved."
-                            : "Manage property organizations, buildings, plans, and billing."}
+                            ? "Report home issues, track progress, and confirm repairs."
+                            : "Manage organizations, buildings, plans, and billing."}
                   </p>
                 </div>
                 {(role === "resident" || role === "manager" || role === "super") && (
@@ -632,81 +764,80 @@ function App() {
                 )}
               </div>
 
-              {/* KPI Strip */}
-              <div className="mb-5 grid grid-cols-2 gap-2.5 md:grid-cols-4 md:gap-3.5">
-                {(role === "super"
-                  ? [
-                      ["Organizations", String(data.orgs.length), `${data.orgs.filter((o) => o.status === "Active").length} active`, "building"],
-                      ["Buildings", String(data.buildings.length), "Across platform", "layers"],
-                      ["Open tickets", String(openCount), "Currently active", "tickets"],
-                      ["Monthly plans", String(data.plans.length), "Configured tiers", "wallet"],
-                    ]
-                  : [
-                      ["Open requests", String(openCount), "Currently active", "tickets"],
-                      ["Closed repairs", String(closedCount), "Confirmed & closed", "check"],
-                      ["Pending memos", String(pendingBudgets), "Awaiting approval", "clock"],
-                      ["Paid expenses", `৳${paidTotal.toLocaleString("en-BD")}`, "Recorded paid only", "wallet"],
-                    ] as [string, string, string, IconName][]
-                ).map(([label, value, note, icon]) => (
-                  <div className="rounded-2xl border border-line bg-white p-4 shadow-[0_3px_16px_rgba(56,23,17,0.04)]" key={label}>
+              {/* CLICKABLE KPI SUMMARY CARDS (Screenshot 3!) */}
+              <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+                {kpiCards.map((card) => (
+                  <button
+                    className="group rounded-2xl border border-line bg-white p-4 text-left shadow-[0_3px_16px_rgba(56,23,17,0.04)] transition hover:-translate-y-0.5 hover:border-wine/40 hover:shadow-[0_10px_24px_rgba(121,11,19,0.08)]"
+                    key={card.label}
+                    onClick={card.onClick}
+                    type="button"
+                  >
                     <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-muted">
-                      <span>{label}</span>
-                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-cream text-wine">
-                        <SvgIcon name={icon as IconName} className="h-4 w-4" />
+                      <span>{card.label}</span>
+                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-cream text-wine transition group-hover:bg-wine group-hover:text-cream">
+                        <SvgIcon name={card.icon} className="h-4 w-4" />
                       </span>
                     </div>
-                    <div className="my-2 text-[24px] font-extrabold tracking-tight text-wine md:text-[28px]">{value}</div>
-                    <small className="text-[11px] font-medium text-muted">{note}</small>
-                  </div>
+                    <div className="my-2 text-[25px] font-extrabold tracking-tight text-wine md:text-[29px]">{card.value}</div>
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-muted group-hover:text-wine">
+                      <span>{card.note}</span>
+                      <SvgIcon name="arrowRight" className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                    </div>
+                  </button>
                 ))}
               </div>
 
-              {/* Pending Approval Alert Banner for Manager */}
               {role === "manager" && pendingResidents > 0 && (
                 <button
-                  className="mb-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#efd9c0] bg-cream/80 px-5 py-3.5 text-left transition hover:bg-cream"
+                  className="mb-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#efd9c0] bg-cream/85 px-5 py-3.5 text-left transition hover:bg-cream"
                   onClick={() => navigate("residents")}
                   type="button"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-wine text-white">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-wine text-white">
                       <SvgIcon name="userPlus" className="h-4 w-4" />
                     </span>
                     <div>
                       <strong className="block text-[13.5px] font-extrabold text-wine">
                         {pendingResidents} resident signup{pendingResidents === 1 ? "" : "s"} awaiting approval
                       </strong>
-                      <small className="text-xs text-[#75524d]">Review ID and rental agreement before activating login.</small>
+                      <small className="text-xs text-[#75524d]">Review documents before activating access.</small>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-xl bg-wine px-3 py-1.5 text-xs font-bold text-white">Review</span>
+                  <span className="shrink-0 rounded-xl bg-wine px-3.5 py-1.5 text-xs font-bold text-white">Review</span>
                 </button>
               )}
 
-              <div className="grid gap-4 lg:grid-cols-[1.45fr_1fr]">
-                <section className="rounded-2xl border border-line bg-white p-4 shadow-[0_3px_16px_rgba(56,23,17,0.04)] md:p-5">
+              <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
+                <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
                   <div className="mb-3 flex items-center justify-between">
-                    <h2 className="text-[16px] font-bold">Recent maintenance requests</h2>
+                    <h2 className="text-[16px] font-extrabold text-ink">Recent Requests</h2>
                     <button className="inline-flex items-center gap-1 text-xs font-bold text-wine hover:underline" onClick={() => navigate("tickets")} type="button">
                       View all
                       <SvgIcon name="arrowRight" className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <TicketTable items={scopedTickets.slice(0, 5)} onSelect={(id) => setActiveTicketId(id)} />
+                  <TicketTable items={scopedTickets.slice(0, 5)} onSelect={(id) => setActiveTicketId(id)} showPriority={canSeePriority} />
                 </section>
 
-                <section className="rounded-2xl border border-line bg-white p-4 shadow-[0_3px_16px_rgba(56,23,17,0.04)] md:p-5">
-                  <h2 className="mb-3 text-[16px] font-bold">Action queue</h2>
+                <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="text-[16px] font-extrabold text-ink">Quick Links</h2>
+                    <button className="text-xs font-bold text-wine hover:underline" onClick={() => navigate("analytics")} type="button">
+                      Charts →
+                    </button>
+                  </div>
                   {[
-                    ["New submitted", scopedTickets.filter((t) => t.status === "Submitted").length, "tickets"],
-                    ["Awaiting verification", scopedTickets.filter((t) => ["Completed", "Awaiting verification"].includes(t.status)).length, role === "coordinator" ? "verification" : "tickets"],
-                    ["Purchase memos", pendingBudgets, "purchases"],
-                    ...(role === "manager" ? [["Pending signups", pendingResidents, "residents"]] : [["Announcements", data.notices.length, "alerts"]]),
-                  ].map(([label, count, target]) => (
+                    ["Submitted requests", scopedTickets.filter((t) => t.status === "Submitted").length, "tickets", "Submitted"],
+                    ["Awaiting verification", scopedTickets.filter((t) => ["Completed", "Awaiting verification"].includes(t.status)).length, role === "coordinator" ? "verification" : "tickets", "Completed"],
+                    ["Pending expenses", pendingBudgets, "purchases", "All"],
+                    ["Unread notices", unreadNotices.length, "alerts", "All"],
+                  ].map(([label, count, target, st]) => (
                     <button
-                      className="flex w-full items-center justify-between gap-3 border-t border-line py-3 text-left transition first:border-0 first:pt-1 hover:opacity-80"
+                      className="flex w-full items-center justify-between gap-3 border-t border-[#f2ebe4] py-3 text-left transition first:border-0 first:pt-1 hover:opacity-80"
                       key={String(label)}
-                      onClick={() => navigate(String(target))}
+                      onClick={() => navigate(target as PageKey, String(st))}
                       type="button"
                     >
                       <span>
@@ -728,9 +859,9 @@ function App() {
               <div className="mb-5 flex flex-wrap items-end justify-between gap-3.5">
                 <div>
                   <h1 className="text-[25px] font-extrabold tracking-tight text-ink">
-                    {role === "resident" ? "My Maintenance Requests" : role === "technician" ? "My Assignments" : "Maintenance Requests"}
+                    {role === "resident" ? "My Requests" : role === "technician" ? "My Assignments" : "Maintenance Requests"}
                   </h1>
-                  <p className="mt-1 text-[13px] text-muted">Click any ticket to inspect the full lifecycle, assign staff, post updates, or close.</p>
+                  <p className="mt-1 text-[13px] text-muted">Click any request to view details, photos, videos, and updates.</p>
                 </div>
                 {(role === "resident" || role === "manager" || role === "super") && (
                   <button
@@ -767,11 +898,12 @@ function App() {
                     value={search}
                   />
                 </div>
-                <TicketTable items={filteredTickets} onSelect={(id) => setActiveTicketId(id)} />
+                <TicketTable items={filteredTickets} onSelect={(id) => setActiveTicketId(id)} showPriority={canSeePriority} />
               </section>
             </>
           )}
 
+          {page === "analytics" && <AnalyticsView scopedTickets={scopedTickets} snapshot={snapshot} />}
           {page === "residents" && <ResidentsView onApply={applyChanges} snapshot={snapshot} />}
           {page === "buildings" && <BuildingsView onApply={applyChanges} onToast={showToast} snapshot={snapshot} />}
           {page === "technicians" && <TechniciansView onApply={applyChanges} snapshot={snapshot} />}
@@ -793,12 +925,13 @@ function App() {
             <>
               <div className="mb-5">
                 <h1 className="text-[25px] font-extrabold">Quality Verification</h1>
-                <p className="mt-1 text-[13px] text-muted">Open any completed ticket to inspect photos and verify or request rework.</p>
+                <p className="mt-1 text-[13px] text-muted">Inspect completed work and after-photos before sending to the resident.</p>
               </div>
-              <section className="rounded-2xl border border-line bg-white p-4 shadow-[0_3px_16px_rgba(56,23,17,0.04)] md:p-5">
+              <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
                 <TicketTable
                   items={data.tickets.filter((t) => ["Completed", "Awaiting verification"].includes(t.status))}
                   onSelect={(id) => setActiveTicketId(id)}
+                  showPriority={canSeePriority}
                 />
               </section>
             </>
@@ -807,116 +940,139 @@ function App() {
           {page === "schedule" && (
             <>
               <div className="mb-5">
-                <h1 className="text-[25px] font-extrabold">Schedule &amp; Active Slots</h1>
-                <p className="mt-1 text-[13px] text-muted">Upcoming jobs grouped by preferred resident time slot.</p>
+                <h1 className="text-[25px] font-extrabold">Schedule</h1>
+                <p className="mt-1 text-[13px] text-muted">Active repair jobs and visit slots.</p>
               </div>
-              <section className="rounded-2xl border border-line bg-white p-4 shadow-[0_3px_16px_rgba(56,23,17,0.04)] md:p-5">
+              <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
                 <TicketTable
                   items={scopedTickets.filter((t) => ["Assigned", "Accepted", "In progress", "Waiting for parts"].includes(t.status))}
                   onSelect={(id) => setActiveTicketId(id)}
+                  showPriority={canSeePriority}
                 />
               </section>
             </>
           )}
 
-          {page === "profile" && (
-            <>
-              <div className="mb-5"><h1 className="text-[25px] font-extrabold">My Profile</h1></div>
-              <section className="max-w-[540px] rounded-2xl border border-line bg-white p-6 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
-                <div className="flex items-center gap-3.5 border-b border-line pb-4">
-                  <span className="grid h-14 w-14 place-items-center rounded-2xl bg-wine text-lg font-extrabold text-cream">
-                    {getInitials(user.name)}
-                  </span>
-                  <div>
-                    <h2 className="text-lg font-extrabold text-ink">{user.name}</h2>
-                    <span className="rounded-full bg-cream px-2.5 py-0.5 text-[11px] font-bold text-wine">{roleNames[role]}</span>
-                  </div>
-                </div>
-                <dl className="mt-4 grid gap-2.5 text-sm">
-                  <div className="flex justify-between"><dt className="text-muted">Email</dt><dd className="font-semibold">{user.email}</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted">Phone</dt><dd className="font-semibold">{user.phone || "—"}</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted">Organization</dt><dd className="font-semibold">{user.organization}</dd></div>
-                </dl>
-              </section>
-            </>
-          )}
-
-          {page === "settings" && (
+          {/* PROFILE & AVATAR UPLOAD (Available for ALL 5 roles!) */}
+          {(page === "profile" || page === "settings") && (
             <>
               <div className="mb-5">
-                <h1 className="text-[25px] font-extrabold">Settings</h1>
-                <p className="mt-1 text-[13px] text-muted">Account info, security placeholder, and session controls.</p>
+                <h1 className="text-[25px] font-extrabold">My Profile</h1>
+                <p className="mt-1 text-[13px] text-muted">Upload your profile picture and view account details.</p>
               </div>
-              <section className="max-w-[580px] rounded-2xl border border-line bg-white p-6 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
-                <h2 className="mb-4 text-[16px] font-bold">Signed-in Account</h2>
-                <dl className="grid gap-2.5 text-sm">
-                  <div className="flex justify-between"><dt className="text-muted">Name</dt><dd className="font-semibold">{user.name}</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted">Email</dt><dd className="font-semibold">{user.email}</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted">Role</dt><dd className="font-semibold">{roleNames[role]}</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted">Organization</dt><dd className="font-semibold">{user.organization}</dd></div>
-                </dl>
-                <div className="mt-6 flex flex-wrap gap-2 border-t border-line pt-4">
-                  <button
-                    className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-wine hover:bg-cream"
-                    onClick={() => showToast("Password updates connect to Express /api/auth/password.")}
-                    type="button"
-                  >
-                    Change password
-                  </button>
-                  <button
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white hover:bg-dark"
-                    onClick={() => void signOut()}
-                    type="button"
-                  >
-                    <SvgIcon name="logout" className="h-3.5 w-3.5" />
-                    Sign out
-                  </button>
-                </div>
-              </section>
+              <div className="grid max-w-[820px] gap-4 md:grid-cols-[0.8fr_1.2fr]">
+                <section className="flex flex-col items-center rounded-2xl border border-line bg-white p-6 text-center shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
+                  <Avatar name={user.name} size="xl" src={currentAvatar} />
+                  <h2 className="mt-3 text-lg font-extrabold text-ink">{user.name}</h2>
+                  <span className="mt-1 rounded-full bg-cream px-3 py-0.5 text-[11px] font-bold text-wine">
+                    {roleNames[role]}
+                  </span>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-wine px-3.5 py-2 text-xs font-bold text-white hover:bg-dark">
+                      <SvgIcon name="upload" className="h-3.5 w-3.5" />
+                      {currentAvatar ? "Change Photo" : "Upload Photo"}
+                      <input
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => void handleAvatarUpload(e.target.files?.[0])}
+                        type="file"
+                      />
+                    </label>
+                    {currentAvatar && (
+                      <button
+                        className="rounded-xl border border-line px-3 py-2 text-xs font-bold text-wine hover:bg-[#fae4e2]"
+                        onClick={removeAvatar}
+                        type="button"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </section>
+
+                <section className="rounded-2xl border border-line bg-white p-6 shadow-[0_3px_16px_rgba(56,23,17,0.04)]">
+                  <h2 className="mb-4 text-[16px] font-extrabold text-ink">Account Information</h2>
+                  <dl className="grid gap-3 text-sm">
+                    <div className="flex justify-between gap-2 border-b border-[#f3ece6] pb-2.5"><dt className="text-muted">Full Name</dt><dd className="font-bold text-ink">{user.name}</dd></div>
+                    <div className="flex justify-between gap-2 border-b border-[#f3ece6] pb-2.5"><dt className="text-muted">Email</dt><dd className="font-semibold text-ink">{user.email}</dd></div>
+                    <div className="flex justify-between gap-2 border-b border-[#f3ece6] pb-2.5"><dt className="text-muted">Phone</dt><dd className="font-semibold text-ink">{user.phone || "—"}</dd></div>
+                    <div className="flex justify-between gap-2 border-b border-[#f3ece6] pb-2.5"><dt className="text-muted">Organization</dt><dd className="font-semibold text-ink">{user.organization}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-muted">Role</dt><dd className="font-bold text-wine">{roleNames[role]}</dd></div>
+                  </dl>
+                  <div className="mt-6 flex flex-wrap gap-2 border-t border-line pt-4">
+                    <button
+                      className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-wine hover:bg-cream"
+                      onClick={() => showToast("Password changes connect to Express /api/auth/password.")}
+                      type="button"
+                    >
+                      Change password
+                    </button>
+                    <button
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white hover:bg-dark"
+                      onClick={() => void signOut()}
+                      type="button"
+                    >
+                      <SvgIcon name="logout" className="h-3.5 w-3.5" />
+                      Sign out
+                    </button>
+                  </div>
+                </section>
+              </div>
             </>
           )}
         </div>
       </main>
 
-      {/* AI Assistant Ready Trigger */}
+      {/* AI Assistant Trigger (positioned cleanly with bottom page padding) */}
       <button
         aria-label="Open AI assistant"
-        className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-wine px-4 py-3 text-xs font-bold text-white shadow-[0_10px_28px_rgba(121,11,19,0.3)] transition hover:bg-dark md:bottom-6 md:right-6"
+        className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 rounded-full bg-wine px-4 py-3 text-xs font-bold text-white shadow-[0_10px_28px_rgba(121,11,19,0.28)] transition hover:bg-dark"
         onClick={() => setAssistantOpen(true)}
         type="button"
       >
         <SvgIcon name="sparkles" className="h-4 w-4" />
-        <span className="hidden sm:inline">AI Assistant</span>
+        <span className="hidden sm:inline">AI Help</span>
       </button>
 
-      {/* NEW REQUEST MODAL — NO Priority selector for customers! AI Triage ready */}
-      {newRequestOpen && (
-        <Modal
-          maxWidth="max-w-[660px]"
-          onClose={() => {
-            setNewRequestOpen(false);
-            setDraftTitle("");
-            setDraftDesc("");
-            setDraftFile("");
-          }}
-          title="New Maintenance Request"
-        >
-          <form className="grid gap-3.5" onSubmit={(event) => void createRequest(event)}>
-            <div className="flex items-center gap-2.5 rounded-xl border border-[#dfd7ff] bg-[#f7f5ff] px-3.5 py-2.5 text-xs font-medium text-[#4b2ea3]">
-              <SvgIcon name="sparkles" className="h-4 w-4 shrink-0" />
-              <span>
-                Priority is <strong>automatically assessed by AI Triage</strong> (or reviewed by the Manager) after submission.
-              </span>
+      {/* FULL NOTIFICATION POPUP FROM HEADER BELL */}
+      {popupNotice && (
+        <Modal maxWidth="max-w-[660px]" onClose={() => setPopupNotice(null)} title={popupNotice.title}>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span className="rounded-full bg-cream px-2.5 py-0.5 font-bold text-wine">{popupNotice.channel ?? "In-app"}</span>
+              <span>{popupNotice.at}</span>
+              <span>· To: <strong className="text-ink">{popupNotice.targets.join(", ")}</strong></span>
             </div>
+            <p className="whitespace-pre-line rounded-2xl border border-line bg-[#fcfaf8] p-4 text-[14px] leading-relaxed text-ink">
+              {popupNotice.body}
+            </p>
+            {popupNotice.media && popupNotice.media.length > 0 && (
+              <div>
+                <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">Attached Media</h3>
+                <MediaGallery files={popupNotice.media} />
+              </div>
+            )}
+            <div className="flex justify-end pt-1">
+              <button className="rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white" onClick={() => setPopupNotice(null)} type="button">
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
-            {safetyHint.isUrgent && (
+      {/* REDESIGNED NEW REQUEST MODAL — NO Priority notice, Multi-Media Upload, Custom Visit Slot */}
+      {newRequestOpen && (
+        <Modal maxWidth="max-w-[680px]" onClose={resetRequestModal} title="New Maintenance Request">
+          <form className="grid gap-4" onSubmit={(event) => void createRequest(event)}>
+            {safetyHint.isUrgent && canSeePriority && (
               <div className="flex items-center gap-2 rounded-xl border border-[#f2c9c4] bg-[#fdf1ef] px-3.5 py-2.5 text-xs font-bold text-wine">
                 <SvgIcon name="alert" className="h-4 w-4 shrink-0" />
-                Safety keyword detected (“{safetyHint.matched}”). This will be flagged for immediate attention!
+                Urgent safety keyword detected (“{safetyHint.matched}”).
               </div>
             )}
 
-            <label className="grid gap-1 text-xs font-semibold text-ink">
+            <label className="grid gap-1.5 text-xs font-semibold text-ink">
               Issue Title
               <input
                 className="field"
@@ -928,103 +1084,114 @@ function App() {
               />
             </label>
 
-            <label className="grid gap-1 text-xs font-semibold text-ink">
+            <label className="grid gap-1.5 text-xs font-semibold text-ink">
               Description (English / বাংলা / Banglish)
               <textarea
-                className="field min-h-[86px] resize-y"
+                className="field min-h-[90px] resize-y"
                 name="description"
                 onChange={(e) => setDraftDesc(e.target.value)}
-                placeholder="Describe what happened and exact location in the flat…"
+                placeholder="Tell us what happened and where the issue is located…"
                 required
                 value={draftDesc}
               />
             </label>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-xs font-semibold text-ink">
+              <label className="grid gap-1.5 text-xs font-semibold text-ink">
                 Building
                 <select className="field bg-white" name="buildingId">
-                  {data.buildings.map((b) => (
-                    <option key={b.id} value={b.id}>{b.name}</option>
+                  {data.buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+
+              <label className="grid gap-1.5 text-xs font-semibold text-ink">
+                Category
+                <select className="field bg-white" name="category">
+                  {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {role !== "resident" && (
+              <label className="grid gap-1.5 text-xs font-semibold text-ink">
+                Resident / Flat
+                <select className="field bg-white" name="resident">
+                  <option value="">Common area</option>
+                  {data.residents.filter((r) => r.status === "Approved").map((r) => (
+                    <option key={r.id} value={r.id}>{r.name} · {r.unit}</option>
                   ))}
                 </select>
               </label>
+            )}
 
-              {role !== "resident" ? (
-                <label className="grid gap-1 text-xs font-semibold text-ink">
-                  Resident / Flat
-                  <select className="field bg-white" name="resident">
-                    <option value="">Common area</option>
-                    {data.residents.filter((r) => r.status === "Approved").map((r) => (
-                      <option key={r.id} value={r.id}>{r.name} · {r.unit}</option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <label className="grid gap-1 text-xs font-semibold text-ink">
-                  Category Hint
-                  <select className="field bg-white" name="category">
-                    {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
-                  </select>
-                </label>
-              )}
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {role !== "resident" && (
-                <label className="grid gap-1 text-xs font-semibold text-ink">
-                  Category
-                  <select className="field bg-white" name="category">
-                    {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
-                  </select>
-                </label>
-              )}
-              <label className={`grid gap-1 text-xs font-semibold text-ink ${role === "resident" ? "sm:col-span-2" : ""}`}>
+            {/* Preferred Visit Slot + Custom Option */}
+            <div className="rounded-2xl border border-line bg-[#fcfaf8] p-3.5">
+              <label className="grid gap-1.5 text-xs font-semibold text-ink">
                 Preferred Visit Slot
-                <select className="field bg-white" name="preferred">
+                <select
+                  className="field bg-white"
+                  onChange={(e) => setSlotChoice(e.target.value)}
+                  value={slotChoice}
+                >
                   {PREFERRED_SLOTS.map((slot) => <option key={slot}>{slot}</option>)}
                 </select>
               </label>
+
+              {slotChoice === "Custom date & time" && (
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+                  <label className="grid gap-1 text-[11px] font-semibold text-muted">
+                    Date
+                    <input className="field bg-white py-2 text-xs" onChange={(e) => setCustomDate(e.target.value)} required type="date" value={customDate} />
+                  </label>
+                  <label className="grid gap-1 text-[11px] font-semibold text-muted">
+                    From
+                    <input className="field bg-white py-2 text-xs" onChange={(e) => setCustomTimeFrom(e.target.value)} required type="time" value={customTimeFrom} />
+                  </label>
+                  <label className="grid gap-1 text-[11px] font-semibold text-muted">
+                    To
+                    <input className="field bg-white py-2 text-xs" onChange={(e) => setCustomTimeTo(e.target.value)} required type="time" value={customTimeTo} />
+                  </label>
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
-                <input className="h-4 w-4 accent-wine" defaultChecked name="entryPermission" type="checkbox" />
-                Permission to enter if I&apos;m away
-              </label>
-
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-[#faf7f3] px-3 py-2 text-xs font-semibold text-ink hover:bg-cream">
-                <SvgIcon name="upload" className="h-3.5 w-3.5 text-wine" />
-                {draftFile || "Attach photo / video"}
-                <input
-                  accept="image/*,video/*"
-                  className="hidden"
-                  onChange={(e) => setDraftFile(e.target.files?.[0]?.name ?? "")}
-                  type="file"
-                />
-              </label>
+            {/* Multiple Image & Video Picker with Previews & Remove */}
+            <div className="rounded-2xl border border-line bg-[#fcfaf8] p-3.5">
+              <MultiMediaPicker
+                files={draftMedia}
+                kind="issue"
+                label="Photos & Videos"
+                onChange={setDraftMedia}
+              />
             </div>
 
-            <div className="mt-2 flex justify-end gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
+              <input className="h-4 w-4 accent-wine" defaultChecked name="entryPermission" type="checkbox" />
+              Allow technician entry if I&apos;m away
+            </label>
+
+            <div className="mt-1 flex items-center justify-between gap-2 border-t border-line pt-4">
               <button
-                className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-ink hover:bg-[#f5efe8]"
-                onClick={() => setNewRequestOpen(false)}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-wine hover:underline"
+                onClick={() => setAssistantOpen(true)}
                 type="button"
               >
-                Cancel
+                <SvgIcon name="sparkles" className="h-3.5 w-3.5" />
+                Need help? Ask AI
               </button>
-              <button
-                className="rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white hover:bg-dark"
-                type="submit"
-              >
-                Submit Request
-              </button>
+              <div className="flex gap-2">
+                <button className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-ink hover:bg-[#f5efe8]" onClick={resetRequestModal} type="button">
+                  Cancel
+                </button>
+                <button className="rounded-xl bg-wine px-5 py-2 text-xs font-bold text-white hover:bg-dark" type="submit">
+                  Submit Request
+                </button>
+              </div>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* TICKET LIFECYCLE DRAWER */}
       {activeTicket && (
         <TicketDrawer
           onApply={applyChanges}
@@ -1040,30 +1207,19 @@ function App() {
         />
       )}
 
-      {/* AI ASSISTANT PLACEHOLDER MODAL (Ready for Udoy's Agent) */}
+      {/* AI Help Modal (clean, resident-friendly — no internal priority jargon) */}
       {assistantOpen && (
-        <Modal onClose={() => setAssistantOpen(false)} title="SiteResolve AI Assistant">
+        <Modal onClose={() => setAssistantOpen(false)} title="AI Help Assistant">
           <div className="space-y-3 text-[13.5px] leading-relaxed text-muted">
-            <div className="flex items-center gap-2 rounded-xl bg-[#f7f5ff] p-3.5 text-[#4b2ea3]">
-              <SvgIcon name="sparkles" className="h-5 w-5 shrink-0" />
-              <strong className="text-xs font-bold">Ready for Backend / AI Agent integration</strong>
-            </div>
             <p>
-              This slot is prepared for the Bangla / Banglish AI assistant and triage service described in the project plan:
+              Ask anything about how to submit a request, prepare for a technician visit, understand your maintenance status, or troubleshoot basic safe questions in <strong className="text-ink">English, বাংলা, or Banglish</strong>.
             </p>
-            <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink">
-              <li>Automatic category, priority &amp; safety flag detection on ticket submit</li>
-              <li>Top-3 technician scoring explanation for the Service Hub</li>
-              <li>Conversational ticket creation &amp; duplicate issue detection</li>
-              <li>Safe preliminary guidance (never auto-assigning or approving payments)</li>
-            </ul>
-            <div className="flex justify-end pt-2">
-              <button
-                className="rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white"
-                onClick={() => setAssistantOpen(false)}
-                type="button"
-              >
-                Got it
+            <div className="rounded-xl border border-[#e3d9cf] bg-[#faf7f3] p-3.5 text-xs text-ink">
+              Live AI chat will connect here once the backend agent endpoint is plugged in.
+            </div>
+            <div className="flex justify-end pt-1">
+              <button className="rounded-xl bg-wine px-4 py-2 text-xs font-bold text-white" onClick={() => setAssistantOpen(false)} type="button">
+                Close
               </button>
             </div>
           </div>
@@ -1071,10 +1227,7 @@ function App() {
       )}
 
       {toast && (
-        <div
-          className="fixed bottom-20 left-1/2 z-[80] max-w-[90vw] -translate-x-1/2 rounded-xl bg-[#2a1d1b] px-4 py-3 text-xs font-semibold text-white shadow-xl"
-          role="status"
-        >
+        <div className="fixed bottom-20 left-1/2 z-[80] max-w-[90vw] -translate-x-1/2 rounded-xl bg-[#2a1d1b] px-4 py-3 text-xs font-semibold text-white shadow-xl" role="status">
           {toast}
           <button className="ml-3 font-bold text-cream" onClick={() => setToast("")} type="button">×</button>
         </div>
@@ -1083,18 +1236,26 @@ function App() {
   );
 }
 
-function TicketTable({ items, onSelect }: { items: Ticket[]; onSelect: (id: string) => void }) {
-  if (!items.length) return <EmptyState message="No tickets match your filter." />;
+function TicketTable({
+  items,
+  onSelect,
+  showPriority,
+}: {
+  items: Ticket[];
+  onSelect: (id: string) => void;
+  showPriority: boolean;
+}) {
+  if (!items.length) return <EmptyState message="No requests match your filter." />;
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-[13px]">
         <thead className="hidden bg-[#faf6f1] text-[10.5px] font-bold uppercase tracking-wider text-muted md:table-header-group">
           <tr>
-            {["Request", "Unit", "Priority", "Status", "Progress"].map((label) => (
-              <th className="px-3 py-3 font-bold first:rounded-l-lg last:rounded-r-lg" key={label}>
-                {label}
-              </th>
-            ))}
+            <th className="rounded-l-lg px-3 py-3 font-bold">Request</th>
+            <th className="whitespace-nowrap px-3 py-3 font-bold">Unit</th>
+            {showPriority && <th className="whitespace-nowrap px-3 py-3 font-bold">Priority</th>}
+            <th className="whitespace-nowrap px-3 py-3 font-bold">Status</th>
+            <th className="whitespace-nowrap rounded-r-lg px-3 py-3 font-bold">Progress</th>
           </tr>
         </thead>
         <tbody className="block md:table-row-group">
@@ -1107,25 +1268,28 @@ function TicketTable({ items, onSelect }: { items: Ticket[]; onSelect: (id: stri
               <td className="block border-b border-[#f0e7e1] py-2 md:table-cell md:border-0 md:px-3 md:py-3.5">
                 <div className="flex items-center gap-1.5">
                   <span className="font-bold text-ink">{ticket.title}</span>
-                  {ticket.safetyFlag && <SvgIcon name="alert" className="h-3.5 w-3.5 text-wine" />}
+                  {showPriority && ticket.safetyFlag && <SvgIcon name="alert" className="h-3.5 w-3.5 text-wine" />}
                 </div>
-                <small className="mt-0.5 block text-[11px] text-muted">
+                <small className="mt-0.5 block whitespace-nowrap text-[11px] text-muted">
                   <span className="font-mono font-bold text-wine">{ticket.id}</span> · {ticket.category}
+                  {ticket.files.length > 0 && ` · ${ticket.files.length} file${ticket.files.length === 1 ? "" : "s"}`}
                 </small>
               </td>
-              <td className="flex justify-between gap-2 py-1.5 text-right font-semibold md:table-cell md:px-3 md:py-3.5 md:text-left">
+              <td className="flex justify-between gap-2 whitespace-nowrap py-1.5 text-right font-semibold md:table-cell md:px-3 md:py-3.5 md:text-left">
                 <span className="text-[10.5px] text-muted md:hidden">Unit</span>
                 {ticket.unit}
               </td>
-              <td className="flex justify-between gap-2 py-1.5 md:table-cell md:px-3 md:py-3.5">
-                <span className="text-[10.5px] text-muted md:hidden">Priority</span>
-                <PriorityBadge value={ticket.priority} />
-              </td>
-              <td className="flex justify-between gap-2 py-1.5 md:table-cell md:px-3 md:py-3.5">
+              {showPriority && (
+                <td className="flex justify-between gap-2 whitespace-nowrap py-1.5 md:table-cell md:px-3 md:py-3.5">
+                  <span className="text-[10.5px] text-muted md:hidden">Priority</span>
+                  <PriorityBadge value={ticket.priority} />
+                </td>
+              )}
+              <td className="flex justify-between gap-2 whitespace-nowrap py-1.5 md:table-cell md:px-3 md:py-3.5">
                 <span className="text-[10.5px] text-muted md:hidden">Status</span>
                 <StatusBadge value={ticket.status} />
               </td>
-              <td className="flex items-center justify-between gap-2 py-1.5 text-right md:table-cell md:px-3 md:py-3.5 md:text-left">
+              <td className="flex items-center justify-between gap-2 whitespace-nowrap py-1.5 text-right md:table-cell md:px-3 md:py-3.5 md:text-left">
                 <span className="text-[10.5px] text-muted md:hidden">Progress</span>
                 <div className="flex min-w-24 items-center gap-2">
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#efe5dc]">
