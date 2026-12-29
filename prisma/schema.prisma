@@ -1,0 +1,699 @@
+// =====================================================================
+// SiteResolve Database Schema (PostgreSQL — Local Dev + Neon Pooled)
+// Architecture:
+//   - DATABASE_URL: Neon pooled (-pooler + pgbouncer=true) or Local PG
+//   - DIRECT_URL:   Neon direct (non-pooler) for migrations & pg_dump
+//   - Media files live in Cloudinary; DB holds ONLY URL + publicId
+//   - NID / Rental Agreements MUST use deliveryType = AUTHENTICATED
+//   - Every building-scoped table carries buildingId for tenant isolation
+// =====================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// =========================== ENUMS ===========================
+
+enum Role {
+  SUPER_ADMIN
+  MANAGER
+  COORDINATOR
+  TECHNICIAN
+  RESIDENT
+}
+
+enum UserStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  INACTIVE
+}
+
+enum OrgStatus {
+  ACTIVE
+  TRIAL
+  SUSPENDED
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  OVERDUE
+}
+
+enum AvailabilityStatus {
+  FREE
+  BUSY
+  OFF_DUTY
+}
+
+enum TicketStatus {
+  SUBMITTED
+  TRIAGED
+  ASSIGNED
+  ACCEPTED
+  IN_PROGRESS
+  WAITING_FOR_PARTS
+  WAITING_FOR_PAYMENT_APPROVAL
+  COMPLETED
+  VERIFIED
+  CLOSED
+  REOPENED
+  REJECTED
+}
+
+enum TicketPriority {
+  PENDING_AI_TRIAGE
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum MediaResourceType {
+  IMAGE
+  VIDEO
+}
+
+enum MediaDeliveryType {
+  UPLOAD        // public CDN delivery (tickets/notices/avatars)
+  AUTHENTICATED // private signed delivery (NID / rental agreements / receipts)
+}
+
+enum TicketMediaKind {
+  ISSUE
+  BEFORE
+  AFTER
+}
+
+enum DocumentType {
+  NID
+  RENTAL_AGREEMENT
+  OTHER
+}
+
+enum PurchaseStatus {
+  SUBMITTED
+  REVIEWED
+  APPROVED
+  DECLINED
+  PAID
+}
+
+enum PayerType {
+  OWNER
+  TENANT
+  UNASSIGNED
+}
+
+enum NoticeChannel {
+  IN_APP
+  SMS
+  BOTH
+}
+
+enum NotificationType {
+  TICKET_CREATED
+  TICKET_TRIAGED
+  TICKET_ASSIGNED
+  TICKET_UPDATED
+  TICKET_COMPLETED
+  TICKET_REOPENED
+  SAFETY_ALERT
+  RESIDENT_SIGNUP
+  RESIDENT_APPROVED
+  PURCHASE_REQUEST
+  PURCHASE_DECISION
+  NOTICE
+  SLA_BREACH
+  SCHEDULE_REMINDER
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum AuditCategory {
+  TICKET
+  RESIDENT
+  BUILDING
+  PURCHASE
+  TEAM
+  PLATFORM
+  NOTICE
+  SYSTEM
+}
+
+// =========================== PLATFORM & TENANTS ===========================
+
+model Organization {
+  id          String     @id @default(cuid())
+  code        String     @unique
+  name        String
+  managerName String?
+  unitsCount  Int        @default(0)
+  status      OrgStatus  @default(ACTIVE)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  buildings   Building[]
+  users       User[]
+  invoices    Invoice[]
+  auditLogs   AuditLog[]
+
+  @@index([status])
+}
+
+model SubscriptionPlan {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  priceBdt  Int
+  maxUnits  Int?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  invoices  Invoice[]
+}
+
+model Invoice {
+  id             String            @id @default(cuid())
+  invoiceNo      String            @unique
+  organizationId String
+  planId         String?
+  planName       String
+  amountBdt      Int
+  period         String
+  status         InvoiceStatus     @default(PENDING)
+  paidAt         DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan           SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status])
+}
+
+model Building {
+  id                   String                @id @default(cuid())
+  organizationId       String
+  code                 String                @unique // Shared with residents for signup (e.g. SR-NORTH-26)
+  name                 String
+  address              String?
+  floors               Int                   @default(1)
+  totalUnits           Int                   @default(0)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  flats                Flat[]
+  users                User[]
+  occupancies          Occupancy[]
+  tickets              Ticket[]
+  notices              Notice[]
+  notifications        Notification[]
+  inventoryItems       InventoryItem[]
+  vendors              Vendor[]
+  maintenanceSchedules MaintenanceSchedule[]
+  auditLogs            AuditLog[]
+
+  @@index([organizationId])
+}
+
+model Flat {
+  id          String      @id @default(cuid())
+  buildingId  String
+  unitNumber  String      // e.g. A-204
+  floor       Int         @default(1)
+  createdAt   DateTime    @default(now())
+
+  building    Building    @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  occupancies Occupancy[]
+  tickets     Ticket[]
+
+  @@unique([buildingId, unitNumber])
+  @@index([buildingId])
+}
+
+// =========================== USERS, AUTH & DOCUMENTS ===========================
+
+model User {
+  id              String             @id @default(cuid())
+  organizationId  String
+  buildingId      String?
+  name            String
+  email           String             @unique
+  phone           String?
+  passwordHash    String
+  role            Role               @default(RESIDENT)
+  status          UserStatus         @default(PENDING)
+  unitLabel       String?
+  rejectReason    String?
+
+  // Cloudinary avatar (public URL + publicId for replacement/deletion)
+  avatarUrl       String?
+  avatarPublicId  String?
+
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  building        Building?          @relation(fields: [buildingId], references: [id], onDelete: SetNull)
+  refreshSessions RefreshSession[]
+  occupancies     Occupancy[]
+  documents       Document[]         @relation("ResidentDocs")
+  techProfile     TechnicianProfile?
+
+  residentTickets Ticket[]           @relation("ResidentTickets")
+  assignedTickets Ticket[]           @relation("TechnicianTickets")
+  ticketUpdates   TicketUpdate[]
+  assignments     Assignment[]       @relation("AssignedBy")
+  purchaseReqs    PurchaseRequest[]  @relation("PurchaseRequester")
+  noticesAuthored Notice[]           @relation("NoticeAuthor")
+  noticeReads     NoticeRead[]
+  notifications   Notification[]
+  chatMessages    ChatMessage[]
+  auditLogs       AuditLog[]
+
+  @@index([organizationId, role])
+  @@index([buildingId, status])
+}
+
+model RefreshSession {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Occupancy {
+  id         String    @id @default(cuid())
+  buildingId String
+  flatId     String
+  userId     String
+  isActive   Boolean   @default(true)
+  movedInAt  DateTime  @default(now())
+  movedOutAt DateTime?
+
+  building   Building  @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  flat       Flat      @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([buildingId, userId, isActive])
+  @@index([flatId, isActive])
+}
+
+// Private resident documents (NID, Rental Agreement)
+// MUST be uploaded to Cloudinary with type: "authenticated"
+model Document {
+  id           String            @id @default(cuid())
+  userId       String
+  docType      DocumentType
+  url          String            // Access via short-lived signed URL only
+  publicId     String            @unique
+  deliveryType MediaDeliveryType @default(AUTHENTICATED)
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime          @default(now())
+
+  user         User              @relation("ResidentDocs", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, docType])
+}
+
+model TechnicianProfile {
+  id             String             @id @default(cuid())
+  userId         String             @unique
+  skills         String[]
+  availability   AvailabilityStatus @default(FREE)
+  ratingAvg      Float              @default(5.0)
+  completedJobs  Int                @default(0)
+  buildingExpIds String[]           @default([])
+  isOnCall       Boolean            @default(false)
+  updatedAt      DateTime           @updatedAt
+
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignments    Assignment[]
+  appointments   Appointment[]
+
+  @@index([availability])
+}
+
+// =========================== TICKETS & LIFECYCLE ===========================
+
+model Ticket {
+  id               String         @id @default(cuid())
+  code             String         @unique // e.g. SR-1001
+  buildingId       String
+  flatId           String?
+  unitLabel        String         // e.g. A-204 or "Common area"
+  residentId       String
+  assignedTechId   String?
+  vendorId         String?
+
+  title            String
+  description      String
+  category         String
+  // Residents NEVER set priority directly; defaults to PENDING_AI_TRIAGE
+  priority         TicketPriority @default(PENDING_AI_TRIAGE)
+  status           TicketStatus   @default(SUBMITTED)
+  preferredSlot    String         @default("Anytime")
+  entryPermission  Boolean        @default(true)
+  progress         Int            @default(0)
+  safetyFlag       Boolean        @default(false)
+  completionCode   String?        // Optional resident confirmation code
+
+  // AI Triage Metadata (populated by Gemini / fallback rule service)
+  aiCategory       String?
+  aiPriority       TicketPriority?
+  aiSummary        String?
+  aiConfidence     Int?
+
+  // SLA tracking (Plan p.7–8)
+  slaResponseDueAt DateTime?
+  slaResolveDueAt  DateTime?
+  firstResponseAt  DateTime?
+  resolvedAt       DateTime?
+  closedAt         DateTime?
+
+  overrideReason   String?
+  rejectReason     String?
+  reopenReason     String?
+  rating           Int?
+  ratingNote       String?
+
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  building         Building       @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  flat             Flat?          @relation(fields: [flatId], references: [id], onDelete: SetNull)
+  resident         User           @relation("ResidentTickets", fields: [residentId], references: [id], onDelete: Restrict)
+  assignedTech     User?          @relation("TechnicianTickets", fields: [assignedTechId], references: [id], onDelete: SetNull)
+  vendor           Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  media            TicketMedia[]
+  updates          TicketUpdate[]
+  assignments      Assignment[]
+  appointments     Appointment[]
+  purchaseReqs     PurchaseRequest[]
+  chatMessages     ChatMessage[]
+
+  @@index([buildingId, status])
+  @@index([buildingId, createdAt])
+  @@index([buildingId, category])
+  @@index([residentId, createdAt])
+  @@index([assignedTechId, status])
+  @@index([slaResolveDueAt, status])
+}
+
+// Ticket photos & videos stored in Cloudinary; DB holds ONLY URL + publicId
+model TicketMedia {
+  id           String            @id @default(cuid())
+  ticketId     String
+  url          String            // Render with /upload/f_auto,q_auto,w_800/
+  publicId     String            @unique
+  resourceType MediaResourceType @default(IMAGE)
+  deliveryType MediaDeliveryType @default(UPLOAD)
+  kind         TicketMediaKind   @default(ISSUE)
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime          @default(now())
+
+  ticket       Ticket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, kind])
+}
+
+// Public comments (visible to resident) vs staff-only notes (isInternal = true)
+model TicketUpdate {
+  id         String   @id @default(cuid())
+  ticketId   String
+  authorId   String?
+  authorName String
+  authorRole Role?
+  text       String
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author     User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+}
+
+model Assignment {
+  id             String            @id @default(cuid())
+  ticketId       String
+  techProfileId  String
+  assignedById   String?
+  score          Int               @default(0) // 40 skill + 30 load + 20 rating + 10 exp
+  isAiOverride   Boolean           @default(false)
+  overrideReason String?
+  acceptedAt     DateTime?
+  declinedAt     DateTime?
+  createdAt      DateTime          @default(now())
+
+  ticket         Ticket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  techProfile    TechnicianProfile @relation(fields: [techProfileId], references: [id], onDelete: Cascade)
+  assignedBy     User?             @relation("AssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@index([techProfileId])
+}
+
+model Appointment {
+  id            String            @id @default(cuid())
+  ticketId      String
+  techProfileId String?
+  scheduledFor  DateTime
+  slotLabel     String
+  status        AppointmentStatus @default(SCHEDULED)
+  notes         String?
+  createdAt     DateTime          @default(now())
+
+  ticket        Ticket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  techProfile   TechnicianProfile? @relation(fields: [techProfileId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId])
+  @@index([scheduledFor, status])
+}
+
+// =========================== PURCHASES & EXPENSES ===========================
+
+model PurchaseRequest {
+  id              String         @id @default(cuid())
+  code            String         @unique // e.g. PR-201
+  ticketId        String
+  requestedById   String?
+  status          PurchaseStatus @default(SUBMITTED)
+  payer           PayerType      @default(UNASSIGNED)
+  laborBdt        Int            @default(0)
+  memoRef         String?
+
+  // Receipt stored in Cloudinary (authenticated delivery recommended)
+  receiptRef      String?
+  receiptUrl      String?
+  receiptPublicId String?
+
+  isPaid          Boolean        @default(false)
+  paidAt          DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  ticket          Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  requestedBy     User?          @relation("PurchaseRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  items           PurchaseItem[]
+
+  @@index([ticketId, status])
+  @@index([isPaid, status])
+}
+
+model PurchaseItem {
+  id                String          @id @default(cuid())
+  purchaseRequestId String
+  name              String
+  qty               Int             @default(1)
+  unitPriceBdt      Int             @default(0)
+
+  purchaseRequest   PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseRequestId])
+}
+
+// =========================== NOTICES & PER-USER NOTIFICATIONS ===========================
+
+model Notice {
+  id          String        @id @default(cuid())
+  buildingId  String?       // null = platform / all-buildings notice
+  authorId    String?
+  title       String
+  body        String
+  channel     NoticeChannel @default(IN_APP)
+  targets     String[]      @default(["All residents"])
+  createdAt   DateTime      @default(now())
+
+  building    Building?     @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  author      User?         @relation("NoticeAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  media       NoticeMedia[]
+  reads       NoticeRead[]
+
+  @@index([buildingId, createdAt])
+}
+
+model NoticeMedia {
+  id           String            @id @default(cuid())
+  noticeId     String
+  url          String
+  publicId     String            @unique
+  resourceType MediaResourceType @default(IMAGE)
+  deliveryType MediaDeliveryType @default(UPLOAD)
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime          @default(now())
+
+  notice       Notice            @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+
+  @@index([noticeId])
+}
+
+model NoticeRead {
+  id       String   @id @default(cuid())
+  noticeId String
+  userId   String
+  readAt   DateTime @default(now())
+
+  notice   Notice   @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([noticeId, userId])
+  @@index([userId])
+}
+
+// Per-user event notifications (fetched on page load / manual refresh — NO polling!)
+model Notification {
+  id         String           @id @default(cuid())
+  buildingId String?
+  userId     String
+  type       NotificationType
+  title      String
+  body       String
+  entityId   String?
+  isRead     Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+
+  building   Building?        @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([buildingId])
+}
+
+// =========================== OPERATIONS EXTRAS (PLAN P.8) ===========================
+
+model InventoryItem {
+  id          String   @id @default(cuid())
+  buildingId  String
+  name        String
+  category    String
+  qtyInStock  Int      @default(0)
+  minQtyAlert Int      @default(3)
+  unitCostBdt Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  building    Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+
+  @@index([buildingId, category])
+}
+
+model Vendor {
+  id          String   @id @default(cuid())
+  buildingId  String
+  companyName String
+  specialty   String   // e.g. Lift, Generator, Fire Safety
+  phone       String
+  email       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  building    Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  tickets     Ticket[]
+
+  @@index([buildingId, isActive])
+}
+
+model MaintenanceSchedule {
+  id           String   @id @default(cuid())
+  buildingId   String
+  title        String   // e.g. Overhead Water Tank Cleaning
+  assetType    String   // Lift / Generator / Tank / Fire Extinguisher
+  intervalDays Int      @default(90)
+  nextDueAt    DateTime
+  lastDoneAt   DateTime?
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  building     Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+
+  @@index([buildingId, nextDueAt])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  sessionId String
+  userId    String
+  ticketId  String?
+  role      ChatRole
+  content   String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticket    Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+
+  @@index([userId, sessionId, createdAt])
+}
+
+// =========================== AUDIT LOG ===========================
+
+model AuditLog {
+  id             String        @id @default(cuid())
+  organizationId String?
+  buildingId     String?
+  actorId        String?
+  actorName      String
+  category       AuditCategory @default(TICKET)
+  entityId       String?
+  actionText     String
+  createdAt      DateTime      @default(now())
+
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  building       Building?     @relation(fields: [buildingId], references: [id], onDelete: SetNull)
+  actor          User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([buildingId, createdAt])
+  @@index([organizationId, category, createdAt])
+}
