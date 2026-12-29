@@ -7,6 +7,7 @@
 backups/
 *.sql
 *.dump
+!prisma/migrations/**/*.sql
 
 # Logs
 logs
